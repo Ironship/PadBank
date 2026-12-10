@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5
+
+- **Bottom Stats Footer & Top-Bar Vault Toolbar**:
+  - Moved all summary statistics (live/offline status dot, vault used/total/free slots, alt totals, version/realm on Settings, free bag slots, and character/Warband gold) out of the top header into the unified bottom footer bar (`self.tray`), with centered transient status/tips and clean full-width progress bar takeover during batch transfers/sorting.
+  - Moved the Vault tab single-row Search, Category, and Utility toolbar up into the compact top bar beside the portrait (hidden on Deposit, Withdraw, Alts & Settings) with `620px` minimum width for generous Search bar breathing room and extra vertical space inside the vault grid parchment.
+
 ## 0.1.4
 
 - **Pixel-Exact Rounded Selection Highlight & Search Anchor Fix**:
