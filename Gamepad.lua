@@ -115,10 +115,35 @@ local function hasRealKeyboardFocus()
   return true
 end
 
+local BLOCKING_OVERLAYS = {
+  "LootFrame",
+  "GamepadLootFrame",
+  "StackSplitFrame",
+  "GameMenuFrame",
+  "StaticPopup1",
+  "StaticPopup2",
+  "StaticPopup3",
+  "StaticPopup4",
+  "CinematicFrame",
+  "MovieFrame",
+}
+
+local function hasBlockingOverlay()
+  if ns.lootOpen == true then return true end
+  for _, name in ipairs(BLOCKING_OVERLAYS) do
+    local f = _G[name]
+    if type(f) == "table" and type(f.IsShown) == "function" and f:IsShown() == true then
+      return true
+    end
+  end
+  return false
+end
+
 local function shouldYieldPad()
   if ns.Compat.InCombat() then return true end
   if ns.Compat.ConsolePortActive() then return true end
   if ns.Compat.OnScreenKeyboardOpen() then return true end
+  if hasBlockingOverlay() then return true end
   if hasRealKeyboardFocus() then return true end
   return false
 end
@@ -420,8 +445,29 @@ function Gamepad:HookOnScreenKeyboard()
   end
 end
 
+function Gamepad:HookBlockingOverlays()
+  self.hookedOverlays = self.hookedOverlays or {}
+  for _, name in ipairs(BLOCKING_OVERLAYS) do
+    if not self.hookedOverlays[name] then
+      local f = _G[name]
+      if type(f) == "table" and type(f.HookScript) == "function" then
+        self.hookedOverlays[name] = true
+        f:HookScript("OnShow", function() Gamepad:SyncBridge() end)
+        f:HookScript("OnHide", function()
+          if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
+            C_Timer.After(0.05, function() Gamepad:SyncBridge() end)
+          else
+            Gamepad:SyncBridge()
+          end
+        end)
+      end
+    end
+  end
+end
+
 function Gamepad:SyncBridge()
   self:HookOnScreenKeyboard()
+  self:HookBlockingOverlays()
   if ns.Compat.InCombat() then return end
   local target = self:ActiveTarget()
   local isPad = (target ~= nil) and ns.Compat.IsGamepadMode()
@@ -515,7 +561,7 @@ function Gamepad:SelectNode(host, node)
   m:ClearAllPoints()
   m:SetPoint("TOPLEFT", targetRect, "TOPLEFT", -4, 4)
   m:SetPoint("BOTTOMRIGHT", targetRect, "BOTTOMRIGHT", 4, -4)
-  m:SetFrameStrata(targetRect:GetFrameStrata() or "DIALOG")
+  m:SetFrameStrata(targetRect:GetFrameStrata() or "MEDIUM")
   m:SetFrameLevel((targetRect:GetFrameLevel() or 1) + 8)
   m.arrow:SetShown(node.pbkShowArrow == true)
   m:Show()

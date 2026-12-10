@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+- **Modal & Loot Window Stacking Fix**:
+  - Lowered `PadBankPanel` and `PadBankSettingsWindow` from `DIALOG` to standard `MEDIUM` strata (and `[Y]` item menu to `HIGH`) so `LootFrame`, `StackSplitFrame`, `StaticPopup` confirmations, and `GameMenuFrame` always appear on top of `PadBank`.
+  - Added automatic gamepad focus yield on `LOOT_OPENED` / `LOOT_CLOSED` and Blizzard modal overlays so modal popups cleanly receive controller input and return focus to `PadBank` when dismissed.
+
 ## 0.1.1
 
 - **Alts Viewer Layout & Focus Fix**:

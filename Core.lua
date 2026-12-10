@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.1.1"
+ns.VERSION = "0.1.2"
 
 local DEFAULTS = {
   enabled = true,
@@ -328,6 +328,8 @@ local registeredEvents = {
   "ITEM_LOCK_CHANGED",
   "PLAYER_MONEY",
   "CURSOR_CHANGED",
+  "LOOT_OPENED",
+  "LOOT_CLOSED",
   "PLAYER_REGEN_DISABLED",
   "PLAYER_REGEN_ENABLED",
   "INPUT_DEVICE_INTERFACE_TRANSITION",
@@ -412,6 +414,14 @@ events:SetScript("OnEvent", function(_, event, arg1)
     if ns.bankOpen then queueSnapshot() end
     if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
       ns.Panel:RequestRefresh()
+    end
+    return
+  end
+
+  if event == "LOOT_OPENED" or event == "LOOT_CLOSED" then
+    ns.lootOpen = (event == "LOOT_OPENED")
+    if ns.Gamepad and ns.Gamepad.SyncBridge then
+      ns.Gamepad:SyncBridge()
     end
     return
   end
