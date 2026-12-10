@@ -1813,8 +1813,9 @@ local function buildAltsPanes(leftPane, rightPane)
     Panel.altViewPage = 1
     Panel:Refresh()
   end)
-  vBox:SetPoint("LEFT", altView.backBtn, "RIGHT", 6, 0)
-  vBox:SetPoint("TOPRIGHT", 0, 0)
+  vBox:SetHeight(22)
+  vBox:SetPoint("TOPLEFT", altView.backBtn, "TOPRIGHT", 6, 0)
+  vBox:SetPoint("TOPRIGHT", altView, "TOPRIGHT", 0, 0)
   ui.altViewEdit = vEdit
 
   altView.title = ns.Fonts:String(altView, "OVERLAY", "NormalSmall")
@@ -1987,12 +1988,14 @@ function Panel:LayoutVaultToolbar(hasWarband, showBuy, withdrawN)
     catAnchor = b
   end
 
+  local rightOffset = -5
   if showPad and ui.ltGlyph then
     ui.ltGlyph:SetText(ns.Compat.KeyGlyph("PADRSTICK", 16))
     ui.ltGlyph:ClearAllPoints()
     ui.ltGlyph:SetPoint("RIGHT", catAnchor, "LEFT", -4, 0)
     ui.ltGlyph:Show()
-    catAnchor = ui.ltGlyph
+    local gw = math.max(18, math.ceil((ui.ltGlyph:GetStringWidth() or 18)))
+    rightOffset = -(gw + 9)
   elseif ui.ltGlyph then
     ui.ltGlyph:Hide()
   end
@@ -2000,7 +2003,7 @@ function Panel:LayoutVaultToolbar(hasWarband, showBuy, withdrawN)
   ui.searchBox:ClearAllPoints()
   ui.searchBox:SetHeight(24)
   ui.searchBox:SetPoint("TOPLEFT", self.vaultHero, "TOPLEFT", 0, 0)
-  ui.searchBox:SetPoint("RIGHT", catAnchor, "LEFT", -5, 0)
+  ui.searchBox:SetPoint("TOPRIGHT", catAnchor, "TOPLEFT", rightOffset, 0)
 end
 
 function Panel:ComputeStableSize(fullCapacity, groupedH)
@@ -2095,6 +2098,9 @@ function Panel:LayoutPanes(slotCount, groups)
   local innerW = winW - 36
   self.heroInnerW = innerW
   self.frame:SetSize(winW, winH)
+  if self.focusGlow and type(self.focusGlow.OnBackdropSizeChanged) == "function" then
+    pcall(self.focusGlow.OnBackdropSizeChanged, self.focusGlow)
+  end
 
   -- Vault Grid (constant frame size — ZERO jump when switching categories or tabs!)
   if (self.activeTab or "vault") == "vault" then
@@ -3662,9 +3668,10 @@ function Panel:Refresh()
   self:UpdateChrome()
   self:UpdateTrayText()
   self:UpdatePromptBar()
-  if ns.Gamepad.selectedNode and ns.Gamepad.selectedHost == self.frame and not ns.Gamepad.selectedNode:IsVisible() then
-    ns.Gamepad:ClearSelection()
-    if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() and self.frame.pbkPadActive ~= false and not self.bagFocus then
+  if ns.Gamepad and ns.Gamepad.SyncSelection then
+    local hadSel = ns.Gamepad.selectedNode ~= nil and ns.Gamepad.selectedHost == self.frame
+    local ok = ns.Gamepad:SyncSelection()
+    if hadSel and not ok and ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() and self.frame.pbkPadActive ~= false and not self.bagFocus then
       self:SelectInitialNode()
     end
   end
