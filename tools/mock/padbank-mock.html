@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>PadBank v0.2 Layout Mock — Hero Vault Grid &amp; Quiet Actions</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Trebuchet MS", "Segoe UI", sans-serif; color: #f4ead5; }
+  .wrap { max-width: 708px; margin: 4px auto; }
+  .caption { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #c9b587; margin-bottom: 12px; }
+  .wow-win { width: 100%; background: linear-gradient(180deg, #1b1612 0%, #120e0b 100%); border: 2px solid #5c4932; border-radius: 6px; box-shadow: 0 0 0 2px rgba(242,199,71,0.85), 0 6px 22px rgba(0,0,0,0.65); position: relative; padding-bottom: 8px; }
+  .portrait { position: absolute; top: -10px; left: -8px; width: 48px; height: 48px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #e8d5a8, #785b35 70%, #2b1d0f); border: 3px solid #7d623b; display: flex; align-items: center; justify-content: center; font-size: 20px; z-index: 4; }
+  .titlebar { height: 24px; background: linear-gradient(180deg, #2d2318, #19130d); border-bottom: 1px solid #4a3a26; display: flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 700; color: #ffd966; }
+  .strip { height: 26px; margin: 5px 10px 0 46px; background: rgba(16,12,9,0.94); border: 1px solid #4b3a25; display: flex; align-items: center; justify-content: space-between; padding: 0 9px; font-size: 11px; }
+  .parchment { margin: 7px 10px; background: linear-gradient(180deg, #caa86f 0%, #bd965b 55%, #b1884e 100%); border: 1px solid #4d391f; padding: 8px; display: flex; flex-direction: column; gap: 7px; }
+  .toolbar { display: flex; align-items: center; gap: 5px; }
+  .search-box { width: 148px; height: 22px; background: #17120d; border: 1px solid #6b5230; color: #a8997e; font-size: 11px; padding: 0 7px; display: flex; align-items: center; }
+  .cats { display: flex; gap: 3px; flex: 1; }
+  .cat-pill { flex: 1; height: 22px; background: rgba(34,24,15,0.90); border: 1px solid #594326; color: #e6dac0; font-size: 10.5px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+  .cat-pill.active { background: #472d12; border-color: #e69d2c; color: #ffd966; }
+  .util-group { display: flex; gap: 4px; }
+  .wow-btn { height: 22px; padding: 0 7px; background: linear-gradient(180deg, #332619, #21180f); border: 1px solid #6b5434; border-radius: 2px; color: #efe3c8; font-size: 10.5px; font-weight: 700; display: inline-flex; align-items: center; white-space: nowrap; }
+  .wow-btn.hot { background: linear-gradient(180deg, #8b4714, #592908); border-color: #e69d2c; color: #ffe380; }
+  .wow-btn.red { background: linear-gradient(180deg, #741b16, #470e0a); border-color: #8a6c3e; color: #ffd966; }
+  .grid { display: grid; grid-template-columns: repeat(13, 1fr); gap: 5px; }
+  .slot { aspect-ratio: 1 / 1; background: rgba(34,24,14,0.45); border: 2px solid rgba(72,50,26,0.62); display: flex; align-items: center; justify-content: center; font-size: 19px; }
+  .slot.filled { background: #18110a; border-color: #82673d; }
+  .tray { height: 28px; margin: 0 10px; background: rgba(16,12,9,0.94); border: 1px solid #4b3a25; display: flex; align-items: center; justify-content: space-between; padding: 0 6px 0 10px; font-size: 11px; color: #b7aa92; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="caption">PadBank — Full-Width 13×5 Hero Vault Grid (65 slots/page) + Quiet Top Utility Bar</div>
+  <div class="wow-win">
+    <div class="portrait">📦</div>
+    <div class="titlebar">PadBank — Vault</div>
+    <div class="strip"><span>LIVE BANK · Character 52 / 124 (72 free)</span><span>Bags: 39 | 142g 35s</span></div>
+    <div class="parchment">
+      <div class="toolbar">
+        <div class="search-box">🔍 Search bank...</div>
+        <div class="cats"><div class="cat-pill active">All</div><div class="cat-pill">Gear</div><div class="cat-pill">Use</div><div class="cat-pill">Trade</div><div class="cat-pill">Quest</div></div>
+        <div class="util-group"><div class="wow-btn hot">⇄ Match (4)</div><div class="wow-btn">🧪 Reag (7)</div><div class="wow-btn">⇅ Sort</div><div class="wow-btn">+Tab</div></div>
+      </div>
+      <div class="grid">
+        <div class="slot filled">🧥</div><div class="slot filled">🪖</div><div class="slot filled">🗡️</div><div class="slot filled">🌿</div><div class="slot filled">⛏️</div><div class="slot filled">🧵</div><div class="slot filled">✨</div><div class="slot filled">💎</div><div class="slot filled">🧪</div><div class="slot filled">📜</div><div class="slot filled">🥩</div><div class="slot filled">🐟</div><div class="slot filled">🪵</div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+      </div>
+    </div>
+    <div class="tray"><span>Ready</span><div class="util-group"><div class="wow-btn">🎒 Bags</div><div class="wow-btn red">Blizzard UI</div></div></div>
+  </div>
+</div>
+</body>
+</html>
