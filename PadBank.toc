@@ -2,7 +2,7 @@
 ## Title: PadBank
 ## Notes: Gamepad-first unified bank replacement for Classic, WoW Forever Character Bank Tabs, and Retail Warband Bank with fast batch deposit & withdraw, profession transfers, restack matching, smart sort, offline vault cache, and cross-alt search. Type /pbank to open.
 ## Author: Ironship
-## Version: 0.1.2
+## Version: 0.1.3
 ## Category: Inventory
 ## SavedVariables: PadBankDB
 ## IconTexture: Interface\Icons\INV_Box_01

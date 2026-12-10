@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.3
+
+- **Bank Escape Reopen & Interaction Manager Fix**:
+  - Closing the live bank with `Escape` (or `[B]`) now calls `C_PlayerInteractionManager.ClearInteraction(Enum.PlayerInteractionType.Banker)` alongside `C_Bank.CloseBankFrame()` / `CloseBankFrame()` and cleanly dismisses Blizzard's `BankFrame` without taint, plus `PLAYER_INTERACTION_MANAGER_FRAME_SHOW` / `BankFrame:OnShow` reopen guards so talking to the banker again always reopens `PadBank`.
+- **Automatic Gamepad vs Keyboard/Mouse Mode Detection**:
+  - Fixed `Compat.IsGamepadMode()` false positives when `GamePadEnable` CVar is set while playing with mouse & keyboard; added `InputUtil.IsGamepadUIEnabled` and live `GAME_PAD_ACTIVE_CHANGED` / `INPUT_DEVICE_INTERFACE_TRANSITION` switching (`Panel:OnInputModeChanged`) to cleanly adapt chrome, focus glow, prompt bar, and `[X]` close button.
+- **Keyboard & Mouse UX Polish**:
+  - Added `Ctrl+F` search focus across Vault, Deposit, Withdraw, and Alts/Global Search, safe `Alt+1..5` tab switching (never steals `WASD` or `1..9` action bars), **Middle-Click** (or `Alt+Right-Click`) on Vault slots to open the Item Actions popup, mouse-wheel paging across Deposit, Withdraw, and Alts lists, native `GameTooltip` hover popups on toolbar/category/bank-tab/profession icon buttons, and contextual MKB hints in the status tray.
+
 ## 0.1.2
 
 - **Modal & Loot Window Stacking Fix**:

@@ -50,6 +50,14 @@ end
 -- Gamepad Mode & Native Controller Glyphs
 ------------------------------------------------------------------------
 
+Compat.livePadActive = nil
+
+function Compat.SetLiveGamepadActive(active)
+  if active == true or active == false then
+    Compat.livePadActive = active
+  end
+end
+
 function Compat.IsGamepadMode()
   if type(C_InputInterfaceStyle) == "table" and type(C_InputInterfaceStyle.GetCurrentStyle) == "function"
       and type(Enum) == "table" and type(Enum.InputDeviceInterfaceType) == "table" then
@@ -58,9 +66,18 @@ function Compat.IsGamepadMode()
       return style == Enum.InputDeviceInterfaceType.Gamepad
     end
   end
+  if type(InputUtil) == "table" and type(InputUtil.IsGamepadUIEnabled) == "function" then
+    local ok, uiPad = pcall(InputUtil.IsGamepadUIEnabled)
+    if ok and type(uiPad) == "boolean" then
+      return uiPad
+    end
+  end
   if ConsolePort and type(ConsolePort.IsCursorActive) == "function" then
     local ok, active = pcall(ConsolePort.IsCursorActive, ConsolePort)
     if ok and active then return true end
+  end
+  if Compat.livePadActive ~= nil then
+    return Compat.livePadActive == true
   end
   if type(C_GamePad) == "table" and type(C_GamePad.IsEnabled) == "function" then
     local ok, enabled = pcall(C_GamePad.IsEnabled)
@@ -69,8 +86,9 @@ function Compat.IsGamepadMode()
         local ok2, fl = pcall(IsGamePadFreelookEnabled)
         if ok2 and fl then return true end
       end
-      if type(GetCVarBool) == "function" and GetCVarBool("GamePadEnable") then
-        return true
+      if type(IsGamePadCursorControlEnabled) == "function" then
+        local ok3, cur = pcall(IsGamePadCursorControlEnabled)
+        if ok3 and cur then return true end
       end
     end
   end
@@ -603,10 +621,29 @@ function Compat.SortBankNative(vaultType)
 end
 
 function Compat.CloseBank()
+  local bankType = type(Enum) == "table" and type(Enum.PlayerInteractionType) == "table"
+    and Enum.PlayerInteractionType.Banker or nil
+  if type(C_PlayerInteractionManager) == "table" and type(C_PlayerInteractionManager.ClearInteraction) == "function" then
+    if bankType ~= nil then
+      pcall(C_PlayerInteractionManager.ClearInteraction, bankType)
+    else
+      pcall(C_PlayerInteractionManager.ClearInteraction)
+    end
+  end
   if type(C_Bank) == "table" and type(C_Bank.CloseBankFrame) == "function" then
     pcall(C_Bank.CloseBankFrame)
-  elseif type(CloseBankFrame) == "function" then
+  end
+  if type(CloseBankFrame) == "function" then
     pcall(CloseBankFrame)
+  end
+  local bank = _G.BankFrame
+  if not Compat.IsGamepadMode() and not Compat.InCombat()
+      and type(bank) == "table" and type(bank.IsShown) == "function" and bank:IsShown() then
+    if type(HideUIPanel) == "function" then
+      pcall(HideUIPanel, bank)
+    elseif type(bank.Hide) == "function" then
+      pcall(bank.Hide, bank)
+    end
   end
 end
 

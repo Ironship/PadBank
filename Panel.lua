@@ -150,6 +150,11 @@ local function makeWoWButton(parent, width, height, text, onClick)
     if self.pbkTip then
       Panel.hoverTip = self.pbkTip
       Panel:UpdateTrayText()
+      if GameTooltip and not ns.Compat.IsGamepadMode() then
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(self.pbkTip, 1, 0.85, 0.30, 1, true)
+        GameTooltip:Show()
+      end
     end
   end)
   btn:HookScript("OnLeave", function(self)
@@ -157,6 +162,7 @@ local function makeWoWButton(parent, width, height, text, onClick)
       Panel.hoverTip = nil
       Panel:UpdateTrayText()
     end
+    if GameTooltip and self.pbkTip then GameTooltip:Hide() end
   end)
   return btn
 end
@@ -332,6 +338,11 @@ local function makeSolidRow(parent, height, slotSize, iconPath, onClick)
     if self.pbkTip then
       Panel.hoverTip = self.pbkTip
       Panel:UpdateTrayText()
+      if GameTooltip and not ns.Compat.IsGamepadMode() then
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(self.pbkTip, 1, 0.85, 0.30, 1, true)
+        GameTooltip:Show()
+      end
     end
   end)
   btn:SetScript("OnLeave", function(self)
@@ -343,6 +354,7 @@ local function makeSolidRow(parent, height, slotSize, iconPath, onClick)
       Panel.hoverTip = nil
       Panel:UpdateTrayText()
     end
+    if GameTooltip and self.pbkTip then GameTooltip:Hide() end
   end)
   btn:SetScript("OnClick", onClick)
   return btn
@@ -374,6 +386,11 @@ local function makeQuietToolBtn(parent, width, height, onClick)
     if self.pbkTip then
       Panel.hoverTip = self.pbkTip
       Panel:UpdateTrayText()
+      if GameTooltip and not ns.Compat.IsGamepadMode() then
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(self.pbkTip, 1, 0.85, 0.30, 1, true)
+        GameTooltip:Show()
+      end
     end
   end)
   btn:SetScript("OnLeave", function(self)
@@ -385,6 +402,7 @@ local function makeQuietToolBtn(parent, width, height, onClick)
       Panel.hoverTip = nil
       Panel:UpdateTrayText()
     end
+    if GameTooltip and self.pbkTip then GameTooltip:Hide() end
   end)
   btn:SetScript("OnClick", onClick)
   return btn
@@ -1012,7 +1030,7 @@ local function createBankSlotButton(parent)
   local okS, s = pcall(CreateFrame, "Button", nil, parent, "BackdropTemplate")
   if not okS or type(s) ~= "table" then s = CreateFrame("Button", nil, parent) end
   s:SetSize(36, 36)
-  s:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  s:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
   s:RegisterForDrag("LeftButton")
   if type(s.SetBackdrop) == "function" then
     s:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
@@ -1054,6 +1072,12 @@ local function createBankSlotButton(parent)
         local box = ChatEdit_GetActiveWindow()
         if box and type(box.Insert) == "function" then pcall(box.Insert, box, rec.link) end
       end
+      return
+    end
+    local altHeld = type(IsAltKeyDown) == "function" and IsAltKeyDown()
+    if (mouseBtn == "MiddleButton" or (mouseBtn == "RightButton" and altHeld))
+        and not rec.empty and not ns.Compat.InCombat() then
+      Panel:OpenItemMenu(rec, selfBtn)
       return
     end
     if mouseBtn == "RightButton" then
@@ -1186,8 +1210,14 @@ local function buildVaultHero(heroPane)
       Panel:Refresh()
     end)
     b:SetScript("OnEnter", function(selfBtn)
-      Panel.hoverTip = ns.L(selfBtn.pbkLabelKey)
+      local tip = ns.L(selfBtn.pbkLabelKey)
+      Panel.hoverTip = tip
       Panel:UpdateTrayText()
+      if GameTooltip and not ns.Compat.IsGamepadMode() and tip then
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+        GameTooltip:SetText(tip, 1, 0.85, 0.30)
+        GameTooltip:Show()
+      end
       if type(selfBtn.SetBackdropBorderColor) == "function" and Panel.filterCat ~= selfBtn.pbkCatKey then
         selfBtn:SetBackdropBorderColor(0.95, 0.80, 0.30, 1)
       end
@@ -1197,6 +1227,7 @@ local function buildVaultHero(heroPane)
         Panel.hoverTip = nil
         Panel:UpdateTrayText()
       end
+      if GameTooltip then GameTooltip:Hide() end
       if type(selfBtn.SetBackdropBorderColor) == "function" then
         local active = (Panel.filterCat == selfBtn.pbkCatKey)
         selfBtn:SetBackdropBorderColor(unpack(active and COLOR.hotBd or COLOR.rowBd))
@@ -1264,9 +1295,19 @@ local function buildVaultHero(heroPane)
       if selfBtn.pbkTabMeta then
         Panel.hoverTip = string.format("%s (%d / %d %s)", selfBtn.pbkTabMeta.name, selfBtn.pbkTabMeta.free or 0, selfBtn.pbkTabMeta.slots or 0, ns.L("lblFree"))
         Panel:UpdateTrayText()
+        if GameTooltip and not ns.Compat.IsGamepadMode() then
+          GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+          GameTooltip:SetText(selfBtn.pbkTabMeta.name, 1, 0.85, 0.30)
+          GameTooltip:AddLine(string.format("%d / %d %s", selfBtn.pbkTabMeta.free or 0, selfBtn.pbkTabMeta.slots or 0, ns.L("lblFree")), 0.90, 0.88, 0.80)
+          GameTooltip:Show()
+        end
       end
     end)
-    b:SetScript("OnLeave", function() Panel.hoverTip = nil; Panel:UpdateTrayText() end)
+    b:SetScript("OnLeave", function()
+      Panel.hoverTip = nil
+      Panel:UpdateTrayText()
+      if GameTooltip then GameTooltip:Hide() end
+    end)
     b:Hide()
     ui.tabBtns[i] = b
   end
@@ -1326,6 +1367,10 @@ local function buildDepositPanes(leftPane, rightPane)
   Panel.depUI = ui
 
   -- LEFT: Live Bags 9x5 Grid (1-click / [A] deposits directly to Bank!)
+  leftPane:EnableMouseWheel(true)
+  leftPane:SetScript("OnMouseWheel", function(_, delta)
+    Panel:PageStep((delta or 0) > 0 and -1 or 1)
+  end)
   ui.head = makeSection(leftPane, ns.L("secYourBagsDeposit"))
   ui.head:SetPoint("TOPLEFT", 0, 0)
   ui.head:SetPoint("TOPRIGHT", 0, 0)
@@ -1440,12 +1485,22 @@ local function buildDepositPanes(leftPane, rightPane)
     tile:SetScript("OnEnter", function(selfBtn)
       Panel.hoveredProf = selfBtn.pbkProfKey
       updateProfBanner(selfBtn.pbkProfKey)
+      if GameTooltip and not ns.Compat.IsGamepadMode() then
+        local pName = ns.L(prof.labelKey)
+        local cnt = (ns.Engine.profCounts and ns.Engine.profCounts[prof.key]) or 0
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+        GameTooltip:SetText(pName, 1, 0.85, 0.30)
+        GameTooltip:AddLine(ns.L("depProfCount", cnt), 0.45, 0.94, 0.50)
+        GameTooltip:AddLine(ns.bankOpen and ns.L("depProfHint", pName) or ns.L("depOfflineHint"), 0.85, 0.82, 0.74, true)
+        GameTooltip:Show()
+      end
       if type(selfBtn.SetBackdropBorderColor) == "function" then
         selfBtn:SetBackdropBorderColor(1, 0.85, 0.30, 1)
       end
     end)
     tile:SetScript("OnLeave", function(selfBtn)
       if Panel.hoveredProf == selfBtn.pbkProfKey then Panel.hoveredProf = nil end
+      if GameTooltip then GameTooltip:Hide() end
       if type(selfBtn.SetBackdropBorderColor) == "function" and selfBtn.pbkBaseBd then
         selfBtn:SetBackdropBorderColor(unpack(selfBtn.pbkBaseBd))
       end
@@ -1515,6 +1570,10 @@ local function buildWithdrawPanes(leftPane, rightPane)
   Panel.withUI = ui
 
   -- LEFT: Live Vault 9x5 Grid (1-click / [A] withdraws directly to Bags!)
+  leftPane:EnableMouseWheel(true)
+  leftPane:SetScript("OnMouseWheel", function(_, delta)
+    Panel:PageStep((delta or 0) > 0 and -1 or 1)
+  end)
   ui.head = makeSection(leftPane, ns.L("secYourBankWithdraw"))
   ui.head:SetPoint("TOPLEFT", 0, 0)
   ui.head:SetPoint("TOPRIGHT", 0, 0)
@@ -1631,12 +1690,22 @@ local function buildWithdrawPanes(leftPane, rightPane)
     tile:SetScript("OnEnter", function(selfBtn)
       Panel.hoveredWithProf = selfBtn.pbkProfKey
       updateWithProfBanner(selfBtn.pbkProfKey)
+      if GameTooltip and not ns.Compat.IsGamepadMode() then
+        local pName = ns.L(prof.labelKey)
+        local cnt = (ns.Engine.bankProfCounts and ns.Engine.bankProfCounts[prof.key]) or 0
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+        GameTooltip:SetText(pName, 0.43, 0.95, 0.51)
+        GameTooltip:AddLine(ns.L("withProfCount", cnt), 1, 0.85, 0.30)
+        GameTooltip:AddLine(ns.bankOpen and ns.L("withProfHint", pName) or ns.L("withOfflineHint"), 0.85, 0.82, 0.74, true)
+        GameTooltip:Show()
+      end
       if type(selfBtn.SetBackdropBorderColor) == "function" then
         selfBtn:SetBackdropBorderColor(0.36, 0.92, 0.42, 1)
       end
     end)
     tile:SetScript("OnLeave", function(selfBtn)
       if Panel.hoveredWithProf == selfBtn.pbkProfKey then Panel.hoveredWithProf = nil end
+      if GameTooltip then GameTooltip:Hide() end
       if type(selfBtn.SetBackdropBorderColor) == "function" and selfBtn.pbkBaseBd then
         selfBtn:SetBackdropBorderColor(unpack(selfBtn.pbkBaseBd))
       end
@@ -1721,6 +1790,11 @@ local function buildAltsPanes(leftPane, rightPane)
   -- Inline Cached Alt Bank Browser
   local altView = CreateFrame("Frame", nil, leftPane)
   altView:SetAllPoints(leftPane)
+  altView:EnableMouseWheel(true)
+  altView:SetScript("OnMouseWheel", function(_, delta)
+    Panel.altViewPage = math.max(1, (Panel.altViewPage or 1) + ((delta or 0) > 0 and -1 or 1))
+    Panel:Refresh()
+  end)
   altView:Hide()
   ui.altView = altView
 
@@ -1803,6 +1877,11 @@ local function buildAltsPanes(leftPane, rightPane)
   altView.pager = apager
 
   -- RIGHT: Cross-Alt Global Bank Search
+  rightPane:EnableMouseWheel(true)
+  rightPane:SetScript("OnMouseWheel", function(_, delta)
+    Panel.altSearchPage = math.max(1, (Panel.altSearchPage or 1) + ((delta or 0) > 0 and -1 or 1))
+    Panel:Refresh()
+  end)
   rightPane.head = makeSection(rightPane, ns.L("secGlobalSearch"))
   rightPane.head:SetPoint("TOPLEFT", 0, 0)
   rightPane.head:SetPoint("TOPRIGHT", 0, 0)
@@ -2433,16 +2512,52 @@ function Panel:Create()
   if type(f.EnableKeyboard) == "function" then
     f:SetScript("OnKeyDown", function(selfFrame, key)
       if ns.Compat.InCombat() then return end
+      local typing = type(GetCurrentKeyBoardFocus) == "function" and GetCurrentKeyBoardFocus() ~= nil
+      if typing then
+        if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true) end
+        return
+      end
+      local ctrl = type(IsControlKeyDown) == "function" and IsControlKeyDown()
+      local alt = type(IsAltKeyDown) == "function" and IsAltKeyDown()
       if key == "ESCAPE" then
-        if type(GetCurrentKeyBoardFocus) == "function" and GetCurrentKeyBoardFocus() then
-          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true) end
-          return
+        if Panel.itemMenu and Panel.itemMenu:IsShown() then
+          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
+          Panel:CloseItemMenu()
+        elseif ns.Engine:IsRunning() then
+          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
+          ns.Engine:Stop(true)
+        elseif Panel.activeTab == "alts" and Panel.selectedAlt then
+          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
+          Panel.selectedAlt = nil
+          Panel:Refresh()
+        else
+          local wasLive = ns.bankOpen == true
+          Panel:CloseBank()
+          local bank = _G.BankFrame
+          local bankStillOpen = wasLive and type(bank) == "table" and type(bank.IsShown) == "function" and bank:IsShown() == true
+          if type(selfFrame.SetPropagateKeyboardInput) == "function" then
+            pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, bankStillOpen)
+          end
         end
+      elseif ctrl and key == "F" then
+        local targetEdit = nil
+        if Panel.activeTab == "vault" and Panel.vaultUI then targetEdit = Panel.vaultUI.searchEdit
+        elseif Panel.activeTab == "deposit" and Panel.depUI then targetEdit = Panel.depUI.searchEdit
+        elseif Panel.activeTab == "withdraw" and Panel.withUI then targetEdit = Panel.withUI.searchEdit
+        elseif Panel.activeTab == "alts" then
+          targetEdit = (Panel.selectedAlt and Panel.altsUI and Panel.altsUI.altViewEdit) or (Panel.altsRight and Panel.altsRight.searchEdit)
+        end
+        if targetEdit then
+          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
+          targetEdit:SetFocus()
+        elseif type(selfFrame.SetPropagateKeyboardInput) == "function" then
+          pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true)
+        end
+      elseif alt and (key == "1" or key == "2" or key == "3" or key == "4" or key == "5") then
         if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
-        if Panel.itemMenu and Panel.itemMenu:IsShown() then Panel:CloseItemMenu()
-        elseif ns.Engine:IsRunning() then ns.Engine:Stop(true)
-        elseif Panel.activeTab == "alts" and Panel.selectedAlt then Panel.selectedAlt = nil; Panel:Refresh()
-        else Panel:CloseBank() end
+        local tabMap = { ["1"] = "vault", ["2"] = "deposit", ["3"] = "withdraw", ["4"] = "alts", ["5"] = "settings" }
+        Panel:SelectTab(tabMap[key])
+        ns.Compat.PlaySound("click")
       elseif type(selfFrame.SetPropagateKeyboardInput) == "function" then
         pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true)
       end
@@ -2813,6 +2928,29 @@ local function paintSideTab(btn, active, baseY)
   end
 end
 
+function Panel:OnInputModeChanged()
+  if not self.frame then return end
+  local isPad = ns.Compat.IsGamepadMode()
+  if not isPad then
+    if self.bagFocus then self:SetBagFocus(false) end
+    if ns.Gamepad then
+      ns.Gamepad:ClearSelection()
+      ns.Gamepad:SyncFramePad()
+    end
+  else
+    if GameTooltip and GameTooltip:IsShown() then GameTooltip:Hide() end
+  end
+  if self.frame:IsShown() then
+    self:Refresh()
+    if isPad and ns.Gamepad then
+      ns.Gamepad:SyncFramePad()
+      if not self.bagFocus and not ns.Compat.ConsolePortActive() then
+        self:SelectInitialNode()
+      end
+    end
+  end
+end
+
 function Panel:UpdateChrome()
   if not self.frame then return end
   local showPad = ns.Compat.ShouldShowGamepadHints()
@@ -2824,7 +2962,7 @@ function Panel:UpdateChrome()
   elseif type(self.frame.TitleText) == "table" then self.frame.TitleText:SetText(titleStr) end
   ns.Fonts:ApplyTitle(self.frame)
 
-  if self.focusGlow then self.focusGlow:SetShown(showPad and not self.bagFocus) end
+  if self.focusGlow then self.focusGlow:SetShown(ns.Compat.IsGamepadMode() and not self.bagFocus) end
   if type(self.frame.CloseButton) == "table" then
     self.frame.CloseButton:SetShown(not ns.Compat.IsGamepadMode())
   end
@@ -2906,7 +3044,11 @@ function Panel:UpdateTrayText()
     self.tray.status:SetText(ns.L("statusOfflineTip"))
     self.tray.status:SetTextColor(unpack(COLOR.amber))
   else
-    self.tray.status:SetText(ns.L("statusReady"))
+    if not ns.Compat.ShouldShowGamepadHints() then
+      self.tray.status:SetText("R-Click Withdraw · Ctrl+F Search · Alt+1-5 Tabs · Esc Close")
+    else
+      self.tray.status:SetText(ns.L("statusReady"))
+    end
     self.tray.status:SetTextColor(unpack(COLOR.muted))
   end
 end
@@ -3542,7 +3684,11 @@ function Panel:InstallBankHooks()
   local bank = _G.BankFrame
   if type(bank) == "table" and type(bank.HookScript) == "function" then
     bank:HookScript("OnShow", function()
-      if ns.bankOpen and ns.db and ns.db.enabled and ns.db.replaceBlizzard ~= false and not Panel.showingBlizzard then
+      if not ns.bankOpen and ns.db and ns.db.enabled and ns.db.autoOpen and not Panel.showingBlizzard then
+        ns.bankOpen = true
+        ns.SaveLiveBankSnapshot()
+        Panel:ShowForBank()
+      elseif ns.bankOpen and ns.db and ns.db.enabled and ns.db.replaceBlizzard ~= false and not Panel.showingBlizzard then
         Panel:SuppressBlizzardBank(true)
       end
     end)

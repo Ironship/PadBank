@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.1.2"
+ns.VERSION = "0.1.3"
 
 local DEFAULTS = {
   enabled = true,
@@ -318,6 +318,8 @@ local registeredEvents = {
   "PLAYER_ENTERING_WORLD",
   "BANKFRAME_OPENED",
   "BANKFRAME_CLOSED",
+  "PLAYER_INTERACTION_MANAGER_FRAME_SHOW",
+  "PLAYER_INTERACTION_MANAGER_FRAME_HIDE",
   "PLAYERBANKSLOTS_CHANGED",
   "PLAYERBANKBAGSLOTS_CHANGED",
   "PLAYERREAGENTBANKSLOTS_CHANGED",
@@ -366,9 +368,20 @@ events:SetScript("OnEvent", function(_, event, arg1)
     return
   end
 
-  if event == "BANKFRAME_OPENED" then
+  local function isBankInteraction(interType)
+    local bankType = (type(Enum) == "table" and type(Enum.PlayerInteractionType) == "table"
+      and Enum.PlayerInteractionType.Banker) or 8
+    return interType == bankType
+  end
+
+  if event == "BANKFRAME_OPENED" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and isBankInteraction(arg1)) then
+    local alreadyShown = ns.bankOpen and ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown()
     ns.bankOpen = true
     ns.SaveLiveBankSnapshot()
+    if alreadyShown then
+      if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
+      return
+    end
     if ns.db and ns.db.enabled and ns.db.autoOpen and ns.Panel and ns.Panel.ShowForBank then
       ns.Panel:ShowForBank()
     end
@@ -390,7 +403,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
     return
   end
 
-  if event == "BANKFRAME_CLOSED" then
+  if event == "BANKFRAME_CLOSED" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and isBankInteraction(arg1)) then
     if ns.bankOpen then ns.SaveLiveBankSnapshot() end
     ns.bankOpen = false
     if ns.Engine and ns.Engine.OnBankClosed then ns.Engine:OnBankClosed() end
@@ -436,7 +449,14 @@ events:SetScript("OnEvent", function(_, event, arg1)
   end
 
   if event == "INPUT_DEVICE_INTERFACE_TRANSITION" or event == "GAME_PAD_ACTIVE_CHANGED" then
-    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then ns.Panel:Refresh() end
+    if event == "GAME_PAD_ACTIVE_CHANGED" and ns.Compat.SetLiveGamepadActive then
+      ns.Compat.SetLiveGamepadActive(arg1)
+    end
+    if ns.Panel and ns.Panel.OnInputModeChanged then
+      ns.Panel:OnInputModeChanged()
+    elseif ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+      ns.Panel:Refresh()
+    end
     if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
     return
   end
