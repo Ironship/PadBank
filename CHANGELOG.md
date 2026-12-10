@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1
+
+- **Alts Viewer Layout & Focus Fix**:
+  - Replaced hardcoded 9-column alt bank grid (and Deposit/Withdraw left grids) with responsive column/row sizing (up to 64 slots/page) and balanced Alts right pane (`248px`) so cached alt items fit cleanly inside the left parchment pane with zero overflow at any window width.
+  - Added single-line truncation on the alt header title and fixed stale gamepad selection highlight remaining on hidden character list rows when opening or leaving an alt's cached bank.
+
 ## 0.1.0
 
 - Initial release of **PadBank**: gamepad-first unified World of Warcraft bank replacement built on the [PadMail](https://github.com/Ironship/PadMail) architecture with full mouse & keyboard support across Classic Era (`1.15.9`), WoW Forever (`16001`), TBC (`2.5.6`), WotLK (`3.4.5`/`3.80.2`), Cataclysm (`4.4.2`), MoP (`5.5.x`), and Retail (`12.1`–`12.2`).

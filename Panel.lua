@@ -35,6 +35,7 @@ local DUAL_WIN_WIDTH = 680
 local DUAL_WIN_HEIGHT = 474
 local RIGHT_PANE_W = 276
 local TRANSFER_RIGHT_W = 228
+local ALTS_RIGHT_W = 248
 local INITIAL_BANK_SLOTS = 120
 local DEP_SLOTS_PER_PAGE = 45 -- 9 x 5
 local ALTS_PER_PAGE = 6
@@ -1699,7 +1700,10 @@ local function buildAltsPanes(leftPane, rightPane)
         Panel.altViewSearch = ""
         if ui.altViewEdit then ui.altViewEdit:SetText("") end
         ns.Compat.PlaySound("click")
+        ns.Gamepad:ClearSelection()
+        Panel:LayoutPanes()
         Panel:Refresh()
+        Panel:SelectInitialNode()
       end
     end)
     r:SetPoint("TOPLEFT", listBox.head, "BOTTOMLEFT", 0, -(4 + (i - 1) * 48))
@@ -1723,7 +1727,10 @@ local function buildAltsPanes(leftPane, rightPane)
   altView.backBtn = makeWoWButton(altView, 90, 22, ns.L("btnBack"), function()
     Panel.selectedAlt = nil
     ns.Compat.PlaySound("click")
+    ns.Gamepad:ClearSelection()
+    Panel:LayoutPanes()
     Panel:Refresh()
+    Panel:SelectInitialNode()
   end)
   altView.backBtn:SetPoint("TOPLEFT", 0, 0)
 
@@ -1740,10 +1747,12 @@ local function buildAltsPanes(leftPane, rightPane)
   altView.title:SetPoint("TOPLEFT", 2, -28)
   altView.title:SetPoint("TOPRIGHT", -2, -28)
   altView.title:SetJustifyH("LEFT")
+  altView.title:SetMaxLines(1)
+  altView.title:SetWordWrap(false)
   altView.title:SetTextColor(unpack(COLOR.ink))
 
   altView.slots = {}
-  for i = 1, 45 do
+  for i = 1, 64 do -- dynamic responsive cached slots grid
     local okS, s = pcall(CreateFrame, "Button", nil, altView, "BackdropTemplate")
     if not okS or type(s) ~= "table" then s = CreateFrame("Button", nil, altView) end
     s:SetSize(44, 44)
@@ -2083,11 +2092,11 @@ function Panel:LayoutPanes(slotCount, groups)
   end
 
   -- Dual-pane tabs (Deposit / Withdraw / Alts / Settings) keep the EXACT SAME stable window size!
-  -- Deposit & Withdraw use a sleeker right sidebar (TRANSFER_RIGHT_W) so profession icon tiles
-  -- stay compact (5x2) while giving the left item grid larger, easier-to-read slots!
+  -- Deposit & Withdraw use TRANSFER_RIGHT_W (228px) and Alts uses ALTS_RIGHT_W (248px) so every
+  -- left item grid fits cleanly inside leftOuter with zero overflow at any window width!
   local activeTab = self.activeTab or "vault"
   local isTransferTab = (activeTab == "deposit" or activeTab == "withdraw")
-  local activeRightW = isTransferTab and TRANSFER_RIGHT_W or RIGHT_PANE_W
+  local activeRightW = isTransferTab and TRANSFER_RIGHT_W or (activeTab == "alts" and ALTS_RIGHT_W or RIGHT_PANE_W)
   if self.leftOuter then
     self.leftOuter:ClearAllPoints()
     self.leftOuter:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 10, -65)
@@ -2096,16 +2105,17 @@ function Panel:LayoutPanes(slotCount, groups)
 
   local transferLW = winW - 20 - TRANSFER_RIGHT_W - 10 - 14
   local transferRW = TRANSFER_RIGHT_W - 14
-  local subGap = 5
+  local subGap = 4
 
   local function layoutDualGrid(parentPane, slots, paneW)
     if not (parentPane and slots) then return end
-    local sSz = math.max(30, math.min(40, math.floor((paneW - subGap * 8) / 9)))
-    local sTot = sSz * 9 + subGap * 8
+    local cols = math.max(5, math.min(9, math.floor((paneW + subGap) / (34 + subGap))))
+    local sSz = math.max(26, math.min(40, math.floor((paneW - subGap * (cols - 1)) / cols)))
+    local sTot = sSz * cols + subGap * (cols - 1)
     local sX = math.max(0, math.floor((paneW - sTot) / 2))
     for i = 1, DEP_SLOTS_PER_PAGE do
-      local col = (i - 1) % 9
-      local row = math.floor((i - 1) / 9)
+      local col = (i - 1) % cols
+      local row = math.floor((i - 1) / cols)
       local s = slots[i]
       s:ClearAllPoints()
       s:SetSize(sSz, sSz)
@@ -2189,19 +2199,28 @@ function Panel:LayoutPanes(slotCount, groups)
   layoutDualGrid(self.withLeft, self.withUI and self.withUI.slots, transferLW)
   layoutTransferRight(self.withRight)
 
-  -- Alts Cached Grid (9x5)
-  local lw = winW - 20 - RIGHT_PANE_W - 10 - 14
-  local subSlot = math.max(30, math.min(40, math.floor((lw - subGap * 8) / 9)))
-  local subTotalW = subSlot * 9 + subGap * 8
-  local subStartX = math.max(0, math.floor((lw - subTotalW) / 2))
+  -- Alts Cached Grid (responsive columns & rows so slots NEVER overflow leftOuter!)
   if self.altsUI and self.altsUI.altView then
-    for i = 1, 45 do
-      local col = (i - 1) % 9
-      local row = math.floor((i - 1) / 9)
-      local s = self.altsUI.altView.slots[i]
-      s:ClearAllPoints()
-      s:SetSize(subSlot, subSlot)
-      s:SetPoint("TOPLEFT", self.altsUI.altView, "TOPLEFT", subStartX + col * (subSlot + subGap), -(46 + row * (subSlot + subGap)))
+    local lw = winW - 20 - ALTS_RIGHT_W - 10 - 14
+    local altGap = 4
+    local altCols = math.max(5, math.min(9, math.floor((lw + altGap) / (34 + altGap))))
+    local altSlot = math.max(26, math.min(40, math.floor((lw - altGap * (altCols - 1)) / altCols)))
+    local altTotalW = altSlot * altCols + altGap * (altCols - 1)
+    local altStartX = math.max(0, math.floor((lw - altTotalW) / 2))
+    local availH = math.max(160, winH - 125 - 14 - 46 - 28)
+    local altRows = math.max(4, math.min(8, math.floor((availH + altGap) / (altSlot + altGap))))
+    local perPage = math.min(#self.altsUI.altView.slots, altCols * altRows)
+    self.altSlotsPerPage = perPage
+    for i, s in ipairs(self.altsUI.altView.slots) do
+      if i <= perPage then
+        local col = (i - 1) % altCols
+        local row = math.floor((i - 1) / altCols)
+        s:ClearAllPoints()
+        s:SetSize(altSlot, altSlot)
+        s:SetPoint("TOPLEFT", self.altsUI.altView, "TOPLEFT", altStartX + col * (altSlot + altGap), -(46 + row * (altSlot + altGap)))
+      else
+        s:Hide()
+      end
     end
   end
 end
@@ -2515,6 +2534,21 @@ function Panel:SelectInitialNode()
     if first and first.pbkPadFocus and first:IsShown() then
       ns.Gamepad:SelectNode(self.frame, first)
       return
+    end
+  elseif self.activeTab == "alts" and self.altsUI then
+    if self.selectedAlt and self.altsUI.altView then
+      local first = self.altsUI.altView.slots and self.altsUI.altView.slots[1]
+      local target = (first and first:IsShown()) and first or self.altsUI.altView.backBtn
+      if target and target:IsVisible() then
+        ns.Gamepad:SelectNode(self.frame, target)
+        return
+      end
+    elseif self.altsUI.listBox and self.altsUI.listBox.rows then
+      local first = self.altsUI.listBox.rows[1]
+      if first and first:IsShown() then
+        ns.Gamepad:SelectNode(self.frame, first)
+        return
+      end
     end
   end
   local nodes = ns.Gamepad:CollectNodes(self.frame)
@@ -3409,12 +3443,13 @@ function Panel:Refresh()
           list[#list + 1] = it
         end
       end
-      local maxP = math.max(1, math.ceil(#list / 45))
+      local perPage = self.altSlotsPerPage or 48
+      local maxP = math.max(1, math.ceil(#list / perPage))
       if self.altViewPage > maxP then self.altViewPage = maxP end
-      local sIdx = (self.altViewPage - 1) * 45
-      for i = 1, 45 do
+      local sIdx = (self.altViewPage - 1) * perPage
+      for i = 1, #ui.altView.slots do
         local s = ui.altView.slots[i]
-        local it = list[sIdx + i]
+        local it = (i <= perPage) and list[sIdx + i] or nil
         if it then
           s.pbkLink = it.link
           s.icon:SetTexture(it.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
@@ -3485,6 +3520,12 @@ function Panel:Refresh()
   self:UpdateChrome()
   self:UpdateTrayText()
   self:UpdatePromptBar()
+  if ns.Gamepad.selectedNode and ns.Gamepad.selectedHost == self.frame and not ns.Gamepad.selectedNode:IsVisible() then
+    ns.Gamepad:ClearSelection()
+    if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() and self.frame.pbkPadActive ~= false and not self.bagFocus then
+      self:SelectInitialNode()
+    end
+  end
 end
 
 function Panel:Relocalize()
