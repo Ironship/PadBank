@@ -154,14 +154,23 @@ function ns.SaveLiveBankSnapshot()
   local key = ns.RealmKey()
   ns.db.banks[key] = ns.db.banks[key] or {}
   local charSnap = captureVault("character")
-  charSnap.class = classToken
-  charSnap.money = (type(GetMoney) == "function" and GetMoney()) or 0
-  ns.db.banks[key][name] = charSnap
+  -- Guard against wiping bank cache when bank container access is torn down (e.g. on BANKFRAME_CLOSED)
+  if (charSnap.total or 0) > 0 then
+    charSnap.class = classToken
+    charSnap.money = (type(GetMoney) == "function" and GetMoney()) or 0
+    ns.db.banks[key][name] = charSnap
+    ns._bankDirty = false
+    ns._snapQueued = false
+    ns._cacheRev = (ns._cacheRev or 0) + 1
+  end
 
   if ns.Compat.HasWarbandBank() then
     local wbSnap = captureVault("warband")
-    wbSnap.money = ns.Compat.GetWarbandMoney()
-    ns.db.warband = wbSnap
+    if (wbSnap.total or 0) > 0 then
+      wbSnap.money = ns.Compat.GetWarbandMoney()
+      ns.db.warband = wbSnap
+      ns._cacheRev = (ns._cacheRev or 0) + 1
+    end
   end
 end
 
@@ -337,6 +346,7 @@ local registeredEvents = {
   "ADDON_LOADED",
   "PLAYER_LOGIN",
   "PLAYER_ENTERING_WORLD",
+  "PLAYER_LOGOUT",
   "BANKFRAME_OPENED",
   "BANKFRAME_CLOSED",
   "PLAYER_INTERACTION_MANAGER_FRAME_SHOW",
@@ -364,7 +374,9 @@ for _, ev in ipairs(registeredEvents) do
 end
 
 local function queueSnapshot()
-  if not ns.bankOpen or ns._snapQueued then return end
+  if not ns.bankOpen then return end
+  ns._bankDirty = true
+  if ns._snapQueued then return end
   ns._snapQueued = true
   ns.ScheduleOnce("pbk_snapshot", 0.35, function()
     ns._snapQueued = false
@@ -433,10 +445,16 @@ events:SetScript("OnEvent", function(_, event, arg1)
     return
   end
 
+  if event == "PLAYER_LOGOUT" then
+    if ns.bankOpen and (ns._bankDirty or ns._snapQueued) then
+      ns.SaveLiveBankSnapshot()
+    end
+    return
+  end
+
   if event == "PLAYERBANKSLOTS_CHANGED" or event == "PLAYERBANKBAGSLOTS_CHANGED"
       or event == "PLAYERREAGENTBANKSLOTS_CHANGED" or event == "BANK_TABS_CHANGED"
-      or event == "BANK_TAB_SETTINGS_UPDATED" or event == "BAG_UPDATE_DELAYED"
-      or event == "ITEM_LOCK_CHANGED" then
+      or event == "BANK_TAB_SETTINGS_UPDATED" or event == "BAG_UPDATE_DELAYED" then
     if ns.bankOpen then queueSnapshot() end
     if ns.Engine and ns.Engine.OnBankUpdate then ns.Engine:OnBankUpdate() end
     if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
@@ -445,7 +463,26 @@ events:SetScript("OnEvent", function(_, event, arg1)
     return
   end
 
-  if event == "ACCOUNT_MONEY" or event == "PLAYER_MONEY" or event == "CURSOR_CHANGED" then
+  if event == "ITEM_LOCK_CHANGED" then
+    if ns.Engine and ns.Engine.OnBankUpdate then ns.Engine:OnBankUpdate() end
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.activeTab == "vault" then
+      ns.Panel:RequestRefresh()
+    end
+    return
+  end
+
+  if event == "CURSOR_CHANGED" then
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+      if ns.Panel.RefreshCursorUI then
+        ns.Panel:RefreshCursorUI()
+      else
+        ns.Panel:RequestRefresh()
+      end
+    end
+    return
+  end
+
+  if event == "ACCOUNT_MONEY" or event == "PLAYER_MONEY" then
     if ns.bankOpen then queueSnapshot() end
     if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
       ns.Panel:RequestRefresh()
@@ -488,6 +525,10 @@ end)
 
 function ns.GetCachedBankItems(charName)
   ensureDB()
+  -- Atomic flush: never serve stale bank data while bank is open during cross-source reads!
+  if ns.bankOpen and (ns._bankDirty or ns._snapQueued) then
+    ns.SaveLiveBankSnapshot()
+  end
   local out = {}
   local bucket = ns.db and ns.db.banks and ns.db.banks[ns.RealmKey()] or {}
   local targetLow = type(charName) == "string" and charName ~= "" and ns.Compat.LowerUTF8(charName) or nil
@@ -532,6 +573,15 @@ function ns.GetCachedBankItems(charName)
   return out
 end
 
+function ns.GetCacheRev()
+  if ns.bankOpen and (ns._bankDirty or ns._snapQueued) then
+    ns.SaveLiveBankSnapshot()
+  end
+  local b = ns.db and ns.db.banks and ns.db.banks[ns.RealmKey()]
+  local wb = ns.db and ns.db.warband
+  return tostring(ns._cacheRev or 0) .. ":" .. tostring(b) .. ":" .. tostring(wb)
+end
+
 _G.PadBankAPI = {
   Open = function()
     ensureDB()
@@ -551,6 +601,9 @@ _G.PadBankAPI = {
   end,
   GetCachedItems = function(charName)
     return ns.GetCachedBankItems(charName)
+  end,
+  GetCacheRev = function()
+    return ns.GetCacheRev()
   end,
   IsEnabled = function()
     ensureDB()

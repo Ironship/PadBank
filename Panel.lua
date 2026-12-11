@@ -2503,51 +2503,58 @@ function Panel:LayoutPanes(slotCount, groups)
     rp.bottomHead:SetPoint("BOTTOMRIGHT", rp, "BOTTOMRIGHT", 0, 29)
   end
 
-  layoutDualGrid(self.depLeft, self.depUI and self.depUI.slots, transferLW)
-  layoutTransferRight(self.depRight)
-  layoutDualGrid(self.withLeft, self.withUI and self.withUI.slots, transferLW)
-  layoutTransferRight(self.withRight)
+  if activeTab == "deposit" then
+    layoutDualGrid(self.depLeft, self.depUI and self.depUI.slots, transferLW)
+    layoutTransferRight(self.depRight)
+  elseif activeTab == "withdraw" then
+    layoutDualGrid(self.withLeft, self.withUI and self.withUI.slots, transferLW)
+    layoutTransferRight(self.withRight)
+  end
 
   -- Alts Cached Grid (responsive columns & rows so slots NEVER overflow leftOuter!)
-  if self.altsUI and self.altsUI.altView then
+  if activeTab == "alts" and self.altsUI and self.altsUI.altView then
     local lw = winW - 20 - ALTS_RIGHT_W - 10 - 14
     local fbH = 0
     if self.altsUI.altView.filterBar and self.altsUI.altView.filterChecks then
       fbH = layoutFilterChecks(self.altsUI.altView.filterBar, self.altsUI.altView.filterChecks, lw)
     end
-    if self.altsUI.altView.title then
-      self.altsUI.altView.title:ClearAllPoints()
-      if fbH > 0 then
-        self.altsUI.altView.title:SetPoint("TOPLEFT", self.altsUI.altView.filterBar, "BOTTOMLEFT", 2, -2)
-        self.altsUI.altView.title:SetPoint("TOPRIGHT", self.altsUI.altView.filterBar, "BOTTOMRIGHT", -2, -2)
-      else
-        self.altsUI.altView.title:SetPoint("TOPLEFT", self.altsUI.altView, "TOPLEFT", 2, -28)
-        self.altsUI.altView.title:SetPoint("TOPRIGHT", self.altsUI.altView, "TOPRIGHT", -2, -28)
+    local altSig = string.format("%d:%d:%d", winW, winH, fbH)
+    if self._lastAltLayoutSig ~= altSig then
+      self._lastAltLayoutSig = altSig
+      if self.altsUI.altView.title then
+        self.altsUI.altView.title:ClearAllPoints()
+        if fbH > 0 then
+          self.altsUI.altView.title:SetPoint("TOPLEFT", self.altsUI.altView.filterBar, "BOTTOMLEFT", 2, -2)
+          self.altsUI.altView.title:SetPoint("TOPRIGHT", self.altsUI.altView.filterBar, "BOTTOMRIGHT", -2, -2)
+        else
+          self.altsUI.altView.title:SetPoint("TOPLEFT", self.altsUI.altView, "TOPLEFT", 2, -28)
+          self.altsUI.altView.title:SetPoint("TOPRIGHT", self.altsUI.altView, "TOPRIGHT", -2, -28)
+        end
       end
-    end
-    local topGridY = (fbH > 0) and (25 + fbH + 20) or 46
-    local altGap = 4
-    local altCols = math.max(5, math.min(9, math.floor((lw + altGap) / (34 + altGap))))
-    local altSlot = math.max(26, math.min(40, math.floor((lw - altGap * (altCols - 1)) / altCols)))
-    local altTotalW = altSlot * altCols + altGap * (altCols - 1)
-    local altStartX = math.max(0, math.floor((lw - altTotalW) / 2))
-    local availH = math.max(140, winH - 125 - 14 - topGridY - 28)
-    local altRows = math.max(3, math.min(8, math.floor((availH + altGap) / (altSlot + altGap))))
-    local perPage = math.min(#self.altsUI.altView.slots, altCols * altRows)
-    self.altSlotsPerPage = perPage
-    for i, s in ipairs(self.altsUI.altView.slots) do
-      if i <= perPage then
-        local col = (i - 1) % altCols
-        local row = math.floor((i - 1) / altCols)
-        s:ClearAllPoints()
-        s:SetSize(altSlot, altSlot)
-        s:SetPoint("TOPLEFT", self.altsUI.altView, "TOPLEFT", altStartX + col * (altSlot + altGap), -(topGridY + row * (altSlot + altGap)))
-      else
-        s:Hide()
+      local topGridY = (fbH > 0) and (25 + fbH + 20) or 46
+      local altGap = 4
+      local altCols = math.max(5, math.min(9, math.floor((lw + altGap) / (34 + altGap))))
+      local altSlot = math.max(26, math.min(40, math.floor((lw - altGap * (altCols - 1)) / altCols)))
+      local altTotalW = altSlot * altCols + altGap * (altCols - 1)
+      local altStartX = math.max(0, math.floor((lw - altTotalW) / 2))
+      local availH = math.max(140, winH - 125 - 14 - topGridY - 28)
+      local altRows = math.max(3, math.min(8, math.floor((availH + altGap) / (altSlot + altGap))))
+      local perPage = math.min(#self.altsUI.altView.slots, altCols * altRows)
+      self.altSlotsPerPage = perPage
+      for i, s in ipairs(self.altsUI.altView.slots) do
+        if i <= perPage then
+          local col = (i - 1) % altCols
+          local row = math.floor((i - 1) / altCols)
+          s:ClearAllPoints()
+          s:SetSize(altSlot, altSlot)
+          s:SetPoint("TOPLEFT", self.altsUI.altView, "TOPLEFT", altStartX + col * (altSlot + altGap), -(topGridY + row * (altSlot + altGap)))
+        else
+          s:Hide()
+        end
       end
     end
   end
-  if self.altsRight and self.altsRight.filterBar and self.altsRight.filterChecks then
+  if activeTab == "alts" and self.altsRight and self.altsRight.filterBar and self.altsRight.filterChecks then
     layoutFilterChecks(self.altsRight.filterBar, self.altsRight.filterChecks, ALTS_RIGHT_W - 14)
   end
 end
@@ -3444,6 +3451,14 @@ function Panel:UpdatePromptBar()
   end
 end
 
+function Panel:RefreshCursorUI()
+  if not (self.frame and self.frame:IsShown()) then return end
+  if self.activeTab == "vault" and self.vaultUI then
+    self:UpdateInspector(self.inspectedItem)
+  end
+  self:UpdateTrayText()
+end
+
 function Panel:RequestRefresh()
   if not (self.frame and self.frame:IsShown()) then return end
   if self._refreshQueued then return end
@@ -3464,13 +3479,17 @@ function Panel:Refresh()
   local tab = self.activeTab or "vault"
   local showPad = ns.Compat.ShouldShowGamepadHints()
 
-  local showEmpty = not ns.db or ns.db.showEmptySlots ~= false
-  local entries, stats = ns.Engine:ScanVault(ns.Engine.vaultType, self.filterTabIdx, self.filterCat, self.searchText, showEmpty)
-  local hasWarband = (ns.bankOpen and ns.Compat.HasWarbandBank()) or (not ns.bankOpen and type(ns.db and ns.db.warband) == "table")
+  local entries, stats
   local isWarband = (ns.Engine.vaultType == "warband")
+  local hasWarband = (ns.bankOpen and ns.Compat.HasWarbandBank()) or (not ns.bankOpen and type(ns.db and ns.db.warband) == "table")
+  if tab == "vault" or tab == "deposit" or tab == "withdraw" then
+    local showEmpty = not ns.db or ns.db.showEmptySlots ~= false
+    entries, stats = ns.Engine:ScanVault(ns.Engine.vaultType, self.filterTabIdx, self.filterCat, self.searchText, showEmpty)
+    isWarband = (ns.Engine.vaultType == "warband")
+  end
 
   -- Bottom summary stats (moved from top into the unified bottom footer!)
-  local freeBags = stats.bagFreeSlots or 0
+  local freeBags = (stats and stats.bagFreeSlots) or ns.Compat.CountFreeBagSlots()
   local playerGold = (type(GetMoney) == "function" and GetMoney()) or 0
   if self.tray and self.tray.statsRight then
     if isWarband then
