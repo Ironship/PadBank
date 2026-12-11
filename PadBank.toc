@@ -5,6 +5,7 @@
 ## Version: 0.1.6
 ## Category: Inventory
 ## SavedVariables: PadBankDB
+## OptionalDeps: PadBag, ConsolePort
 ## IconTexture: Interface\Icons\INV_Box_01
 ## AddonCompartmentFunc: PadBank_OnAddonCompartmentClick
 ## X-Website: https://github.com/Ironship/PadBank

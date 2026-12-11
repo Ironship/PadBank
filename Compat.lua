@@ -58,6 +58,52 @@ function Compat.SetLiveGamepadActive(active)
   end
 end
 
+function Compat.InitInputMode()
+  if Compat.livePadActive ~= nil then return end
+  if type(C_InputInterfaceStyle) == "table" and type(C_InputInterfaceStyle.GetCurrentStyle) == "function"
+      and type(Enum) == "table" and type(Enum.InputDeviceInterfaceType) == "table" then
+    local ok, style = pcall(C_InputInterfaceStyle.GetCurrentStyle)
+    if ok and style ~= nil then
+      Compat.livePadActive = (style == Enum.InputDeviceInterfaceType.Gamepad)
+      return
+    end
+  end
+  if ConsolePort and type(ConsolePort.IsCursorActive) == "function" then
+    local ok, active = pcall(ConsolePort.IsCursorActive, ConsolePort)
+    if ok and active then
+      Compat.livePadActive = true
+      return
+    end
+  end
+  if type(C_GamePad) == "table" and type(C_GamePad.IsEnabled) == "function" then
+    local ok, enabled = pcall(C_GamePad.IsEnabled)
+    if ok and enabled then
+      if type(IsGamePadFreelookEnabled) == "function" then
+        local ok2, fl = pcall(IsGamePadFreelookEnabled)
+        if ok2 and fl then Compat.livePadActive = true; return end
+      end
+      if type(IsGamePadCursorControlEnabled) == "function" then
+        local ok3, cur = pcall(IsGamePadCursorControlEnabled)
+        if ok3 and cur then Compat.livePadActive = true; return end
+      end
+    end
+  end
+  Compat.livePadActive = false
+end
+
+function Compat.NotifyInputActivity(isGamepad)
+  local active = (isGamepad == true)
+  local prevLive = Compat.livePadActive
+  local prevMode = Compat.IsGamepadMode()
+  Compat.livePadActive = active
+  local newMode = Compat.IsGamepadMode()
+  if prevMode ~= newMode or prevLive ~= active then
+    if type(ns.UpdateInputHints) == "function" then
+      ns.UpdateInputHints()
+    end
+  end
+end
+
 function Compat.IsGamepadMode()
   if type(C_InputInterfaceStyle) == "table" and type(C_InputInterfaceStyle.GetCurrentStyle) == "function"
       and type(Enum) == "table" and type(Enum.InputDeviceInterfaceType) == "table" then
@@ -65,6 +111,9 @@ function Compat.IsGamepadMode()
     if ok and style ~= nil then
       return style == Enum.InputDeviceInterfaceType.Gamepad
     end
+  end
+  if Compat.livePadActive ~= nil then
+    return Compat.livePadActive == true
   end
   if type(InputUtil) == "table" and type(InputUtil.IsGamepadUIEnabled) == "function" then
     local ok, uiPad = pcall(InputUtil.IsGamepadUIEnabled)
@@ -75,9 +124,6 @@ function Compat.IsGamepadMode()
   if ConsolePort and type(ConsolePort.IsCursorActive) == "function" then
     local ok, active = pcall(ConsolePort.IsCursorActive, ConsolePort)
     if ok and active then return true end
-  end
-  if Compat.livePadActive ~= nil then
-    return Compat.livePadActive == true
   end
   if type(C_GamePad) == "table" and type(C_GamePad.IsEnabled) == "function" then
     local ok, enabled = pcall(C_GamePad.IsEnabled)
@@ -132,6 +178,268 @@ end
 function Compat.ShouldShowGamepadHints()
   if ns.db and ns.db.alwaysShowHints then return true end
   return Compat.IsGamepadMode()
+end
+
+function Compat.ShouldShowMouseHints()
+  return not Compat.ShouldShowGamepadHints()
+end
+
+------------------------------------------------------------------------
+-- Native Blizzard UI Widget & Parchment Inset Helpers
+------------------------------------------------------------------------
+
+function Compat.HasAtlas(atlasName)
+  if type(atlasName) ~= "string" or atlasName == "" then return false end
+  if type(C_Texture) == "table" and type(C_Texture.GetAtlasInfo) == "function" then
+    local ok, info = pcall(C_Texture.GetAtlasInfo, atlasName)
+    return ok and info ~= nil
+  end
+  return false
+end
+
+function Compat.ApplyGradient(tex, orientation, r1, g1, b1, a1, r2, g2, b2, a2)
+  if type(tex) ~= "table" then return end
+  if type(tex.SetColorTexture) == "function" then
+    tex:SetColorTexture(1, 1, 1, 1)
+  elseif type(tex.SetTexture) == "function" then
+    tex:SetTexture("Interface\\Buttons\\WHITE8X8")
+  end
+  if type(tex.SetGradient) == "function" and type(CreateColor) == "function" then
+    local ok = pcall(tex.SetGradient, tex, orientation, CreateColor(r1, g1, b1, a1), CreateColor(r2, g2, b2, a2))
+    if ok then return end
+  end
+  if type(tex.SetGradientAlpha) == "function" then
+    pcall(tex.SetGradientAlpha, tex, orientation, r1, g1, b1, a1, r2, g2, b2, a2)
+    return
+  end
+  if type(tex.SetColorTexture) == "function" then
+    tex:SetColorTexture(r1, g1, b1, math.max(a1 or 0, a2 or 0) * 0.5)
+  end
+end
+
+function Compat.CreateCheckButton(parent, size)
+  size = size or 22
+  local ok, cb = pcall(CreateFrame, "CheckButton", nil, parent, "UICheckButtonTemplate")
+  if not ok or type(cb) ~= "table" then
+    cb = CreateFrame("CheckButton", nil, parent)
+    cb:SetNormalTexture("Interface\\Buttons\\UI-CheckBox-Up")
+    cb:SetPushedTexture("Interface\\Buttons\\UI-CheckBox-Down")
+    cb:SetHighlightTexture("Interface\\Buttons\\UI-CheckBox-Highlight", "ADD")
+    cb:SetCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check")
+    cb:SetDisabledCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check-Disabled")
+  end
+  cb:SetSize(size, size)
+  if type(cb.text) == "table" and type(cb.text.SetText) == "function" then
+    cb.text:SetText("")
+    cb.text:Hide()
+  elseif type(cb.Text) == "table" and type(cb.Text.SetText) == "function" then
+    cb.Text:SetText("")
+    cb.Text:Hide()
+  end
+  return cb
+end
+
+function Compat.CreateArrowButton(parent, direction, size, onClick)
+  size = size or 20
+  local isLeft = (direction == "left" or direction == "prev")
+  local btn = CreateFrame("Button", nil, parent)
+  btn:SetSize(size, size)
+
+  local prefix = isLeft and "Interface\\Buttons\\UI-SpellbookIcon-PrevPage-" or "Interface\\Buttons\\UI-SpellbookIcon-NextPage-"
+  btn:SetNormalTexture(prefix .. "Up")
+  btn:SetPushedTexture(prefix .. "Down")
+  btn:SetDisabledTexture(prefix .. "Disabled")
+  btn:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+
+  local function crop(tex)
+    if type(tex) == "table" and type(tex.SetTexCoord) == "function" then
+      tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    end
+  end
+  crop(btn:GetNormalTexture())
+  crop(btn:GetPushedTexture())
+  crop(btn:GetDisabledTexture())
+
+  if type(onClick) == "function" then
+    btn:SetScript("OnClick", onClick)
+  end
+  return btn
+end
+
+function Compat.CreateCloseButton(parent, size, onClick)
+  size = size or 24
+  local ok, btn = pcall(CreateFrame, "Button", nil, parent, "UIPanelCloseButton")
+  if not ok or type(btn) ~= "table" then
+    btn = CreateFrame("Button", nil, parent)
+    if Compat.HasAtlas("RedButton-Exit") then
+      local nt = btn:CreateTexture(nil, "ARTWORK")
+      nt:SetAllPoints()
+      nt:SetAtlas("RedButton-Exit")
+      btn:SetNormalTexture(nt)
+      if Compat.HasAtlas("RedButton-Exit-Pressed") then
+        local pt = btn:CreateTexture(nil, "ARTWORK")
+        pt:SetAllPoints()
+        pt:SetAtlas("RedButton-Exit-Pressed")
+        btn:SetPushedTexture(pt)
+      end
+      if Compat.HasAtlas("RedButton-Highlight") then
+        local ht = btn:CreateTexture(nil, "HIGHLIGHT")
+        ht:SetAllPoints()
+        ht:SetAtlas("RedButton-Highlight")
+        btn:SetHighlightTexture(ht, "ADD")
+      end
+    else
+      btn:SetNormalTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Up")
+      btn:SetPushedTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Down")
+      btn:SetHighlightTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Highlight", "ADD")
+    end
+  end
+  btn:SetSize(size, size)
+  if type(onClick) == "function" then
+    btn:SetScript("OnClick", onClick)
+  end
+  return btn
+end
+
+function Compat.CreateClearButton(parent, size, onClick)
+  size = size or 16
+  local btn = CreateFrame("Button", nil, parent)
+  btn:SetSize(size, size)
+  local tex = btn:CreateTexture(nil, "ARTWORK")
+  tex:SetSize(math.max(10, size - 4), math.max(10, size - 4))
+  tex:SetPoint("CENTER", 0, 0)
+  if Compat.HasAtlas("common-search-clearbutton") then
+    tex:SetAtlas("common-search-clearbutton")
+    tex:SetVertexColor(0.88, 0.82, 0.68, 0.85)
+  else
+    tex:SetTexture("Interface\\FriendsFrame\\ClearBroadcastIcon")
+    tex:SetVertexColor(0.88, 0.82, 0.68, 0.85)
+  end
+  btn.icon = tex
+  btn:SetScript("OnEnter", function() tex:SetVertexColor(1, 0.90, 0.45, 1) end)
+  btn:SetScript("OnLeave", function() tex:SetVertexColor(0.88, 0.82, 0.68, 0.85) end)
+  btn:SetScript("OnMouseDown", function() tex:ClearAllPoints(); tex:SetPoint("CENTER", 1, -1) end)
+  btn:SetScript("OnMouseUp", function() tex:ClearAllPoints(); tex:SetPoint("CENTER", 0, 0) end)
+  if type(onClick) == "function" then
+    btn:SetScript("OnClick", onClick)
+  end
+  return btn
+end
+
+function Compat.CreateParchmentPane(parent)
+  local okInset, pane = pcall(CreateFrame, "Frame", nil, parent, "InsetFrameTemplate")
+  local hasInset = okInset and type(pane) == "table"
+  if not hasInset then
+    local okBg, fb = pcall(CreateFrame, "Frame", nil, parent, "BackdropTemplate")
+    pane = (okBg and type(fb) == "table") and fb or CreateFrame("Frame", nil, parent)
+    if type(NineSliceUtil) == "table" and type(NineSliceUtil.ApplyLayoutByName) == "function" then
+      pcall(NineSliceUtil.ApplyLayoutByName, pane, "InsetFrameTemplate")
+      hasInset = (type(pane.NineSlice) == "table")
+    end
+  end
+
+  if hasInset then
+    if type(pane.Bg) == "table" and type(pane.Bg.Hide) == "function" then
+      pane.Bg:Hide()
+    end
+  elseif type(pane.SetBackdrop) == "function" then
+    pane:SetBackdrop({
+      edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+      edgeSize = 12,
+      insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    pane:SetBackdropBorderColor(0.50, 0.39, 0.22, 0.95)
+  end
+
+  local inset = 3
+  local bg = pane:CreateTexture(nil, "BACKGROUND", nil, 1)
+  bg:SetPoint("TOPLEFT", pane, "TOPLEFT", inset, -inset)
+  bg:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", -inset, inset)
+  local atlasInfo = type(C_Texture) == "table" and type(C_Texture.GetAtlasInfo) == "function"
+    and C_Texture.GetAtlasInfo("QuestBG-Parchment") or nil
+  if atlasInfo and type(bg.SetAtlas) == "function" and pcall(bg.SetAtlas, bg, "QuestBG-Parchment") then
+    local l = tonumber(atlasInfo.leftTexCoord) or 0
+    local r = tonumber(atlasInfo.rightTexCoord) or 1
+    local t = tonumber(atlasInfo.topTexCoord) or 0
+    local b = tonumber(atlasInfo.bottomTexCoord) or 1
+    local du, dv = r - l, b - t
+    if type(bg.SetHorizTile) == "function" then bg:SetHorizTile(false) end
+    if type(bg.SetVertTile) == "function" then bg:SetVertTile(false) end
+    -- Crop strictly inside QuestBG-Parchment's ragged edges for smooth, high-res parchment
+    bg:SetTexCoord(l + du * 0.10, r - du * 0.12, t + dv * 0.09, b - dv * 0.09)
+  else
+    bg:SetTexture("Interface\\QuestFrame\\QuestBG")
+    bg:SetTexCoord(0.08, 0.56, 0.08, 0.66)
+  end
+  bg:SetVertexColor(1.00, 0.96, 0.88, 1.0)
+  pane.parchment = bg
+
+  -- 1:1 native-pixel tiled fine grain overlay (eliminates both blur on wide panes and pixelation)
+  local grain = pane:CreateTexture(nil, "BACKGROUND", nil, 2)
+  grain:SetPoint("TOPLEFT", pane, "TOPLEFT", inset, -inset)
+  grain:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", -inset, inset)
+  grain:SetTexture("Interface\\FrameGeneral\\UI-Background-Marble", "REPEAT", "REPEAT")
+  if type(grain.SetHorizTile) == "function" then grain:SetHorizTile(true) end
+  if type(grain.SetVertTile) == "function" then grain:SetVertTile(true) end
+  grain:SetVertexColor(1.00, 0.94, 0.80, 0.14)
+  pane.grain = grain
+
+  local vigTop = pane:CreateTexture(nil, "BACKGROUND", nil, 3)
+  vigTop:SetPoint("TOPLEFT", pane, "TOPLEFT", inset, -inset)
+  vigTop:SetPoint("TOPRIGHT", pane, "TOPRIGHT", -inset, -inset)
+  vigTop:SetHeight(10)
+  Compat.ApplyGradient(vigTop, "VERTICAL", 0.11, 0.06, 0.02, 0.0, 0.11, 0.06, 0.02, 0.18)
+
+  local vigBot = pane:CreateTexture(nil, "BACKGROUND", nil, 3)
+  vigBot:SetPoint("BOTTOMLEFT", pane, "BOTTOMLEFT", inset, inset)
+  vigBot:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", -inset, inset)
+  vigBot:SetHeight(10)
+  Compat.ApplyGradient(vigBot, "VERTICAL", 0.11, 0.06, 0.02, 0.18, 0.11, 0.06, 0.02, 0.0)
+
+  local vigLeft = pane:CreateTexture(nil, "BACKGROUND", nil, 3)
+  vigLeft:SetPoint("TOPLEFT", pane, "TOPLEFT", inset, -inset)
+  vigLeft:SetPoint("BOTTOMLEFT", pane, "BOTTOMLEFT", inset, inset)
+  vigLeft:SetWidth(8)
+  Compat.ApplyGradient(vigLeft, "HORIZONTAL", 0.11, 0.06, 0.02, 0.14, 0.11, 0.06, 0.02, 0.0)
+
+  local vigRight = pane:CreateTexture(nil, "BACKGROUND", nil, 3)
+  vigRight:SetPoint("TOPRIGHT", pane, "TOPRIGHT", -inset, -inset)
+  vigRight:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", -inset, inset)
+  vigRight:SetWidth(8)
+  Compat.ApplyGradient(vigRight, "HORIZONTAL", 0.11, 0.06, 0.02, 0.0, 0.11, 0.06, 0.02, 0.14)
+
+  pane.vigTop = vigTop
+  pane.vigBot = vigBot
+  pane.vigLeft = vigLeft
+  pane.vigRight = vigRight
+
+  return pane
+end
+
+function Compat.ClampFrameToViewport(f, leftMargin, rightMargin, topMargin, bottomMargin)
+  if type(f) ~= "table" or type(f.GetLeft) ~= "function" then return end
+  if type(UIParent) ~= "table" or type(UIParent.GetWidth) ~= "function" then return end
+  local scale = (type(f.GetScale) == "function" and f:GetScale()) or 1
+  if scale <= 0 then scale = 1 end
+  local sw = (UIParent:GetWidth() or 1366) / scale
+  local sh = (UIParent:GetHeight() or 768) / scale
+  local l, r, t, b = f:GetLeft(), f:GetRight(), f:GetTop(), f:GetBottom()
+  if not (l and r and t and b) then return end
+  local dx, dy = 0, 0
+  if l < leftMargin then
+    dx = leftMargin - l
+  elseif r > (sw - rightMargin) then
+    dx = (sw - rightMargin) - r
+  end
+  if b < bottomMargin then
+    dy = bottomMargin - b
+  elseif t > (sh - topMargin) then
+    dy = (sh - topMargin) - t
+  end
+  if dx ~= 0 or dy ~= 0 then
+    f:ClearAllPoints()
+    f:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", math.floor(l + dx), math.floor(b + dy))
+  end
 end
 
 ------------------------------------------------------------------------
@@ -860,4 +1168,332 @@ function Compat.GetPlayerName()
     end
   end
   return first, first
+end
+
+
+------------------------------------------------------------------------
+-- Cross-Source Realm Search, Source Mini-Badges & Mini Checkboxes
+------------------------------------------------------------------------
+
+Compat.SOURCE_ICONS = {
+  bag  = "Interface\\Icons\\INV_Misc_Bag_10_Blue",
+  bank = "Interface\\Icons\\INV_Box_02",
+  mail = "Interface\\Icons\\INV_Letter_15",
+}
+
+Compat.SOURCE_COLORS = {
+  bag  = { 1.00, 0.86, 0.16, 1.00 }, -- yellow (top-left corner)
+  bank = { 0.24, 0.72, 1.00, 1.00 }, -- blue (top-right corner)
+  mail = { 0.98, 0.98, 1.00, 1.00 }, -- white (bottom-left corner)
+}
+
+Compat.SOURCE_HEX = {
+  bag  = "ffdc28",
+  bank = "3db8ff",
+  mail = "ffffff",
+}
+
+function Compat.CreateMiniCheck(parent, labelText, onToggle, swatchSrc)
+  local btn = CreateFrame("Button", nil, parent)
+  btn:SetHeight(18)
+  local cb = Compat.CreateCheckButton(btn, 18)
+  cb:SetPoint("LEFT", btn, "LEFT", 0, 0)
+  cb.pbSkipPad = true; cb.pbPadFocus = false
+  cb.pmSkipPad = true; cb.pmPadFocus = false
+  cb.pbkSkipPad = true; cb.pbkPadFocus = false
+  btn.cb = cb
+
+  local leftAnchor = cb
+  local swatchExtra = 0
+  if swatchSrc and Compat.SOURCE_COLORS[swatchSrc] then
+    local okSw, sw = pcall(CreateFrame, "Frame", nil, btn, "BackdropTemplate")
+    if not okSw or type(sw) ~= "table" then sw = CreateFrame("Frame", nil, btn) end
+    sw:SetSize(9, 9)
+    sw:SetPoint("LEFT", cb, "RIGHT", 1, 0)
+    sw:EnableMouse(false)
+    if type(sw.SetBackdrop) == "function" then
+      sw:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+      local c = Compat.SOURCE_COLORS[swatchSrc]
+      sw:SetBackdropColor(c[1], c[2], c[3], 1)
+      sw:SetBackdropBorderColor(0.12, 0.08, 0.04, 0.95)
+    end
+    btn.swatch = sw
+    leftAnchor = sw
+    swatchExtra = 12
+  end
+
+  local lbl = ns.Fonts:Ink(btn, "OVERLAY", "NormalSmall")
+  lbl:SetPoint("LEFT", leftAnchor, "RIGHT", swatchExtra > 0 and 3 or 1, 0)
+  lbl:SetText(labelText or "")
+  btn.label = lbl
+
+  local function syncW()
+    local tw = (type(lbl.GetStringWidth) == "function" and lbl:GetStringWidth()) or (#tostring(lbl:GetText() or "") * 6)
+    btn:SetWidth(math.max(46, math.ceil(19 + swatchExtra + tw + 4)))
+  end
+  syncW()
+
+  local checked = false
+  function btn:SetChecked(v)
+    checked = (v == true)
+    if type(cb.SetChecked) == "function" then cb:SetChecked(checked) end
+  end
+  function btn:GetChecked() return checked end
+  function btn:SetLabel(txt)
+    lbl:SetText(txt or "")
+    syncW()
+  end
+
+  local function fireToggle()
+    btn:SetChecked(not checked)
+    Compat.PlaySound("click")
+    if type(onToggle) == "function" then onToggle(checked) end
+  end
+  btn:SetScript("OnClick", fireToggle)
+  cb:SetScript("OnClick", fireToggle)
+  btn:HookScript("OnMouseDown", function() Compat.NotifyInputActivity(false) end)
+  cb:HookScript("OnMouseDown", function() Compat.NotifyInputActivity(false) end)
+  btn:HookScript("OnEnter", function() if type(cb.LockHighlight) == "function" then cb:LockHighlight() end end)
+  btn:HookScript("OnLeave", function() if type(cb.UnlockHighlight) == "function" then cb:UnlockHighlight() end end)
+  return btn
+end
+
+local function makeCornerTriangle(slot, corner, color)
+  local slotW = (type(slot.GetWidth) == "function" and tonumber(slot:GetWidth())) or 36
+  local sz = (slotW > 0 and slotW <= 28) and 8 or 10
+  local f = CreateFrame("Frame", nil, slot)
+  f:SetSize(sz, sz)
+  if corner == "TOPLEFT" then
+    f:SetPoint("TOPLEFT", slot, "TOPLEFT", 2, -2)
+  elseif corner == "TOPRIGHT" then
+    f:SetPoint("TOPRIGHT", slot, "TOPRIGHT", -2, -2)
+  else
+    f:SetPoint("BOTTOMLEFT", slot, "BOTTOMLEFT", 2, 2)
+  end
+  f:SetFrameLevel((slot:GetFrameLevel() or 2) + 3)
+  f:EnableMouse(false)
+
+  local function addStrip(layer, subLvl, w, row, r, g, b, a)
+    local t = f:CreateTexture(nil, layer, nil, subLvl)
+    t:SetSize(w, 1)
+    if corner == "TOPLEFT" then
+      t:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -row)
+    elseif corner == "TOPRIGHT" then
+      t:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -row)
+    else
+      t:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, row)
+    end
+    t:SetColorTexture(r, g, b, a)
+    if type(t.SetSnapToPixelGrid) == "function" then pcall(t.SetSnapToPixelGrid, t, false) end
+    if type(t.SetTexelSnappingBias) == "function" then pcall(t.SetTexelSnappingBias, t, 0) end
+    return t
+  end
+
+  -- Dark diagonal backing + crisp colored corner triangle (zero external assets, 45-deg smooth edge)
+  for row = 0, sz - 1 do
+    addStrip("OVERLAY", 2, sz - row, row, 0.04, 0.03, 0.02, 0.92)
+  end
+  local fillSz = math.max(3, sz - 2)
+  for row = 0, fillSz - 1 do
+    addStrip("OVERLAY", 3, fillSz - row, row, color[1], color[2], color[3], color[4] or 1)
+  end
+  f.corner = corner
+  f.color = color
+  f:Hide()
+  return f
+end
+
+function Compat.AttachSourceBadges(slot)
+  if type(slot) ~= "table" or slot.srcBadgeBag then return slot end
+  slot.srcBadgeBag  = makeCornerTriangle(slot, "TOPLEFT",    Compat.SOURCE_COLORS.bag)
+  slot.srcBadgeBank = makeCornerTriangle(slot, "TOPRIGHT",   Compat.SOURCE_COLORS.bank)
+  slot.srcBadgeMail = makeCornerTriangle(slot, "BOTTOMLEFT", Compat.SOURCE_COLORS.mail)
+  return slot
+end
+
+function Compat.ApplySourceBadges(slot, entry, showBagBadge)
+  if type(slot) ~= "table" then return end
+  if not slot.srcBadgeBag then Compat.AttachSourceBadges(slot) end
+  if not entry then
+    if slot.srcBadgeBag then slot.srcBadgeBag:Hide() end
+    if slot.srcBadgeBank then slot.srcBadgeBank:Hide() end
+    if slot.srcBadgeMail then slot.srcBadgeMail:Hide() end
+    return
+  end
+  local hasBag, hasBank, hasMail = false, false, false
+  if type(entry.sources) == "table" then
+    hasBag  = (entry.sources.bag or 0) > 0
+    hasBank = (entry.sources.bank or 0) > 0
+    hasMail = (entry.sources.mail or 0) > 0
+  elseif entry.source then
+    hasBag  = (entry.source == "bag")
+    hasBank = (entry.source == "bank")
+    hasMail = (entry.source == "mail")
+  end
+  if slot.srcBadgeBag then slot.srcBadgeBag:SetShown(hasBag and (showBagBadge ~= false)) end
+  if slot.srcBadgeBank then slot.srcBadgeBank:SetShown(hasBank) end
+  if slot.srcBadgeMail then slot.srcBadgeMail:SetShown(hasMail) end
+end
+
+function Compat.CollectRealmItems(opts)
+  opts = opts or {}
+  local q = Compat.LowerUTF8(tostring(opts.query or ""):match("^%s*(.-)%s*$") or "")
+  local charFilter = (not opts.unifyChars) and opts.charName or nil
+  local raw = {}
+
+  local function appendFrom(src, fn)
+    if type(fn) ~= "function" then return end
+    local ok, items = pcall(fn, charFilter)
+    if not ok or type(items) ~= "table" then return end
+    for _, it in ipairs(items) do
+      if type(it) == "table" and (it.id or it.name) then
+        if q == "" or (it.name and Compat.LowerUTF8(it.name):find(q, 1, true)) then
+          raw[#raw + 1] = {
+            owner = it.owner or "?",
+            class = it.class,
+            isWarband = it.isWarband == true,
+            source = it.source or src,
+            id = it.id,
+            name = it.name or ("Item #" .. tostring(it.id or 0)),
+            icon = it.icon,
+            link = it.link,
+            quality = tonumber(it.quality) or 1,
+            count = tonumber(it.count) or 1,
+            sender = it.sender,
+            daysLeft = it.daysLeft,
+          }
+        end
+      end
+    end
+  end
+
+  if opts.includeBags then
+    if opts.localSource == "bag" then
+      appendFrom("bag", opts.localGetter)
+    elseif type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.GetCachedItems) == "function" then
+      appendFrom("bag", _G.PadBagAPI.GetCachedItems)
+    end
+  end
+  if opts.includeBanks then
+    if opts.localSource == "bank" then
+      appendFrom("bank", opts.localGetter)
+    elseif type(_G.PadBankAPI) == "table" and type(_G.PadBankAPI.GetCachedItems) == "function" then
+      appendFrom("bank", _G.PadBankAPI.GetCachedItems)
+    end
+  end
+  if opts.includeMail then
+    if opts.localSource == "mail" then
+      appendFrom("mail", opts.localGetter)
+    elseif type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.GetCachedItems) == "function" then
+      appendFrom("mail", _G.PadMailAPI.GetCachedItems)
+    end
+  end
+
+  local out = {}
+  if opts.unifyChars then
+    local byItem = {}
+    for _, it in ipairs(raw) do
+      local k = tostring(it.id or it.name)
+      local agg = byItem[k]
+      if not agg then
+        agg = {
+          id = it.id,
+          name = it.name,
+          icon = it.icon,
+          link = it.link,
+          quality = it.quality,
+          count = 0,
+          unified = true,
+          sources = { bag = 0, bank = 0, mail = 0 },
+          holders = {},
+          _holderMap = {},
+        }
+        byItem[k] = agg
+        out[#out + 1] = agg
+      end
+      agg.count = agg.count + it.count
+      agg.sources[it.source] = (agg.sources[it.source] or 0) + it.count
+      local hk = tostring(it.owner) .. "|" .. tostring(it.source)
+      local h = agg._holderMap[hk]
+      if not h then
+        h = { owner = it.owner, class = it.class, isWarband = it.isWarband, source = it.source, count = 0, sender = it.sender, daysLeft = it.daysLeft }
+        agg._holderMap[hk] = h
+        agg.holders[#agg.holders + 1] = h
+      end
+      h.count = h.count + it.count
+    end
+    for _, agg in ipairs(out) do
+      agg._holderMap = nil
+      table.sort(agg.holders, function(a, b)
+        if a.count ~= b.count then return a.count > b.count end
+        return Compat.LowerUTF8(a.owner) < Compat.LowerUTF8(b.owner)
+      end)
+      if #agg.holders == 1 then
+        agg.owner = agg.holders[1].owner
+        agg.class = agg.holders[1].class
+        agg.source = agg.holders[1].source
+        agg.isWarband = agg.holders[1].isWarband
+      end
+    end
+  else
+    local byKey = {}
+    for _, it in ipairs(raw) do
+      local k = tostring(it.owner) .. "|" .. tostring(it.source) .. "|" .. tostring(it.id or it.name)
+      local agg = byKey[k]
+      if not agg then
+        agg = {
+          owner = it.owner,
+          class = it.class,
+          isWarband = it.isWarband,
+          source = it.source,
+          sources = { [it.source] = 0 },
+          id = it.id,
+          name = it.name,
+          icon = it.icon,
+          link = it.link,
+          quality = it.quality,
+          count = 0,
+          sender = it.sender,
+          daysLeft = it.daysLeft,
+        }
+        byKey[k] = agg
+        out[#out + 1] = agg
+      end
+      agg.count = agg.count + it.count
+      agg.sources[it.source] = (agg.sources[it.source] or 0) + it.count
+    end
+  end
+
+  table.sort(out, function(a, b)
+    if (a.quality or 1) ~= (b.quality or 1) then return (a.quality or 1) > (b.quality or 1) end
+    if (a.count or 1) ~= (b.count or 1) then return (a.count or 1) > (b.count or 1) end
+    return Compat.LowerUTF8(a.name or "") < Compat.LowerUTF8(b.name or "")
+  end)
+  return out
+end
+
+function Compat.AddSourceTooltipLines(tooltip, entry)
+  if type(tooltip) ~= "table" or type(entry) ~= "table" then return end
+  local function srcTag(src)
+    local hex = Compat.SOURCE_HEX[src] or Compat.SOURCE_HEX.bag
+    local lbl = src == "bank" and ns.L("srcBank") or (src == "mail" and ns.L("srcMail") or ns.L("srcBag"))
+    return "|cff" .. hex .. lbl .. "|r"
+  end
+  tooltip:AddLine(" ")
+  if type(entry.holders) == "table" and #entry.holders > 0 then
+    for i = 1, math.min(#entry.holders, 10) do
+      local h = entry.holders[i]
+      local hex = h.isWarband and "6bc8ff" or (h.class and Compat.ClassColorHex(h.class) or "f4ead5")
+      local left = string.format("|cff%s%s|r · %s", hex, tostring(h.owner), srcTag(h.source))
+      tooltip:AddDoubleLine(left, "x" .. tostring(h.count), 1, 1, 1, 1, 0.88, 0.35)
+    end
+    if #entry.holders > 1 then
+      tooltip:AddLine(ns.L("lblTotalCount", entry.count or 0), 0.45, 0.94, 0.50)
+    end
+  elseif entry.owner then
+    local hex = entry.isWarband and "6bc8ff" or (entry.class and Compat.ClassColorHex(entry.class) or "f4ead5")
+    local src = entry.source or "bag"
+    local left = string.format("|cff%s%s|r · %s", hex, tostring(entry.owner), srcTag(src))
+    tooltip:AddDoubleLine(left, "x" .. tostring(entry.count or 1), 1, 1, 1, 1, 0.88, 0.35)
+  end
 end

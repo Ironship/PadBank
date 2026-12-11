@@ -267,6 +267,24 @@ function ns.SearchAllBanks(query)
   return results
 end
 
+function ns.UpdateInputHints()
+  if ns.Panel and ns.Panel.UpdateInputHints then
+    ns.Panel:UpdateInputHints()
+  elseif ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+    if ns.Panel.UpdateChrome then ns.Panel:UpdateChrome() end
+    if ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
+    if ns.Panel.UpdatePromptBar then ns.Panel:UpdatePromptBar() end
+  end
+  if ns.Settings and ns.Settings.UpdateInputHints then
+    ns.Settings:UpdateInputHints()
+  elseif ns.Settings and ns.Settings.Refresh then
+    ns.Settings:Refresh()
+  end
+  if ns.Gamepad and ns.Gamepad.SyncBridge then
+    ns.Gamepad:SyncBridge()
+  end
+end
+
 function ns.Set(key, value)
   if not ns.db then return end
   ns.db[key] = value
@@ -274,6 +292,8 @@ function ns.Set(key, value)
     ns.UpdateLanguage()
     if ns.Settings and ns.Settings.Relocalize then ns.Settings:Relocalize() end
     if ns.Panel and ns.Panel.Relocalize then ns.Panel:Relocalize() end
+  elseif key == "alwaysShowHints" then
+    ns.UpdateInputHints()
   elseif key == "enabled" then
     if not value then
       if ns.Engine and ns.Engine.Stop then ns.Engine:Stop(false) end
@@ -305,6 +325,7 @@ function ns.ResetDefaults()
   if ns.Panel and ns.Panel.ApplySettings then ns.Panel:ApplySettings() end
   if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
   if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
+  ns.UpdateInputHints()
 end
 
 ------------------------------------------------------------------------
@@ -364,6 +385,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
 
   if event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
     ensureDB()
+    if ns.Compat and ns.Compat.InitInputMode then ns.Compat.InitInputMode() end
     ns.UpdateLanguage()
     return
   end
@@ -454,10 +476,8 @@ events:SetScript("OnEvent", function(_, event, arg1)
     end
     if ns.Panel and ns.Panel.OnInputModeChanged then
       ns.Panel:OnInputModeChanged()
-    elseif ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
-      ns.Panel:Refresh()
     end
-    if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
+    ns.UpdateInputHints()
     return
   end
 end)
@@ -465,6 +485,52 @@ end)
 ------------------------------------------------------------------------
 -- Public Cross-Addon API (for PadBag integration)
 ------------------------------------------------------------------------
+
+function ns.GetCachedBankItems(charName)
+  ensureDB()
+  local out = {}
+  local bucket = ns.db and ns.db.banks and ns.db.banks[ns.RealmKey()] or {}
+  local targetLow = type(charName) == "string" and charName ~= "" and ns.Compat.LowerUTF8(charName) or nil
+  for name, data in pairs(bucket) do
+    if type(data) == "table" and (not targetLow or ns.Compat.LowerUTF8(name) == targetLow) then
+      for _, it in ipairs(data.items or {}) do
+        if type(it) == "table" and (it.id or it.name) then
+          out[#out + 1] = {
+            owner = name,
+            class = data.class or "PRIEST",
+            isWarband = false,
+            source = "bank",
+            id = it.id,
+            name = it.name,
+            icon = it.icon,
+            link = it.link,
+            quality = tonumber(it.quality) or 1,
+            count = tonumber(it.count) or 1,
+          }
+        end
+      end
+    end
+  end
+  if not targetLow and type(ns.db and ns.db.warband) == "table" then
+    for _, it in ipairs(ns.db.warband.items or {}) do
+      if type(it) == "table" and (it.id or it.name) then
+        out[#out + 1] = {
+          owner = ns.L("vaultWarband"),
+          class = nil,
+          isWarband = true,
+          source = "bank",
+          id = it.id,
+          name = it.name,
+          icon = it.icon,
+          link = it.link,
+          quality = tonumber(it.quality) or 1,
+          count = tonumber(it.count) or 1,
+        }
+      end
+    end
+  end
+  return out
+end
 
 _G.PadBankAPI = {
   Open = function()
@@ -482,6 +548,13 @@ _G.PadBankAPI = {
   end,
   IsShown = function()
     return ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() == true or false
+  end,
+  GetCachedItems = function(charName)
+    return ns.GetCachedBankItems(charName)
+  end,
+  IsEnabled = function()
+    ensureDB()
+    return ns.db and ns.db.enabled == true and ns.db.autoOpen ~= false
   end,
   IsLiveOpen = function()
     return ns.bankOpen == true

@@ -165,6 +165,9 @@ end
 
 function Gamepad:DispatchKey(key)
   if shouldYieldPad() then return false end
+  if ns.Compat and ns.Compat.NotifyInputActivity then
+    ns.Compat.NotifyInputActivity(true)
+  end
   local canonical = HANDLED_KEYS[key] or key
   local now = GetTime()
   if self.lastKey == canonical and (now - (self.lastKeyTime or 0)) < 0.03 then return true end
@@ -190,6 +193,9 @@ function Gamepad:EnsureCatcher()
     if type(c.EnableGamePadButton) == "function" then
       c:SetScript("OnGamePadButtonDown", function(selfFrame, key)
         if ns.Compat.InCombat() then return end
+        if ns.Compat and ns.Compat.NotifyInputActivity then
+          ns.Compat.NotifyInputActivity(true)
+        end
         local handled = false
         local editFocus = focusedPadBankEditBox()
         if editFocus then
@@ -238,6 +244,9 @@ function Gamepad:EnsureCatcher()
         if ns.Compat.InCombat() or shouldYieldPad() then return end
         len = tonumber(len) or 0
         x, y = tonumber(x) or 0, tonumber(y) or 0
+        if len >= 0.60 and ns.Compat and ns.Compat.NotifyInputActivity then
+          ns.Compat.NotifyInputActivity(true)
+        end
         if stick == "Right" or stick == "Camera" then
           if len < 0.30 then Gamepad.rStickNextAt = 0; return end
           if len < 0.60 then return end
@@ -465,12 +474,26 @@ function Gamepad:HookBlockingOverlays()
   end
 end
 
+function Gamepad:SyncPassiveDetectors(activeTarget, padMode)
+  if ns.Compat.InCombat() then return end
+  for frame in pairs(self.frames) do
+    if type(frame.EnableGamePadButton) == "function" then
+      local enablePassive = (frame == activeTarget) and (not padMode) and isVisible(frame) and (not shouldYieldPad())
+      pcall(frame.EnableGamePadButton, frame, enablePassive)
+      if enablePassive and type(frame.SetPropagateKeyboardInput) == "function" then
+        pcall(frame.SetPropagateKeyboardInput, frame, true)
+      end
+    end
+  end
+end
+
 function Gamepad:SyncBridge()
   self:HookOnScreenKeyboard()
   self:HookBlockingOverlays()
   if ns.Compat.InCombat() then return end
   local target = self:ActiveTarget()
   local padMode = ns.Compat.IsGamepadMode()
+  self:SyncPassiveDetectors(target, padMode)
   if not padMode and self.selectedNode ~= nil then
     self:ClearSelection()
   end
@@ -590,9 +613,8 @@ local function ensureMark()
   f.arrow = f:CreateTexture(nil, "OVERLAY")
   f.arrow:SetSize(16, 16)
   f.arrow:SetPoint("LEFT", f, "LEFT", -7, 0)
-  if type(f.arrow.SetAtlas) == "function" then
-    local ok = pcall(f.arrow.SetAtlas, f.arrow, "common-icon-forwardarrow")
-    if not ok then f.arrow:SetTexture("Interface\\Buttons\\UI-SpellbookIcon-NextPage-Up") end
+  if ns.Compat and ns.Compat.HasAtlas and ns.Compat.HasAtlas("common-icon-forwardarrow") and type(f.arrow.SetAtlas) == "function" then
+    f.arrow:SetAtlas("common-icon-forwardarrow")
   else
     f.arrow:SetTexture("Interface\\Buttons\\UI-SpellbookIcon-NextPage-Up")
   end
@@ -842,6 +864,20 @@ end
 function Gamepad:Attach(frame, handler)
   self.frames[frame] = handler
   self:RegisterConsolePort(frame)
+  if type(frame.EnableGamePadButton) == "function" then
+    frame:HookScript("OnGamePadButtonDown", function(selfFrame, key)
+      if ns.Compat.InCombat() then return end
+      if ns.Compat and ns.Compat.NotifyInputActivity then
+        ns.Compat.NotifyInputActivity(true)
+      end
+      if type(selfFrame.SetPropagateKeyboardInput) == "function" then
+        pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true)
+      end
+      if HANDLED_KEYS[key] and ns.Compat.IsGamepadMode() then
+        Gamepad:DispatchKey(key)
+      end
+    end)
+  end
   frame:HookScript("OnHide", function(f)
     if self.selectedHost == f then self:ClearSelection() end
     self:SyncBridge()
@@ -850,6 +886,13 @@ function Gamepad:Attach(frame, handler)
 end
 
 function Gamepad:OnCombatChanged(inCombat)
-  if inCombat then self:ClearSelection() end
+  if inCombat then
+    self:ClearSelection()
+    for frame in pairs(self.frames) do
+      if type(frame.EnableGamePadButton) == "function" then
+        pcall(frame.EnableGamePadButton, frame, false)
+      end
+    end
+  end
   self:SyncBridge()
 end
