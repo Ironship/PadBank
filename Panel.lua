@@ -290,6 +290,58 @@ local function makeSlotFrame(parent, size)
   return slot
 end
 
+local function attachSlotHover(btn, visualParent)
+  local host = visualParent or btn
+  local hover = CreateFrame("Frame", nil, host)
+  hover:SetAllPoints(host)
+  hover:EnableMouse(false)
+  if type(hover.SetFrameStrata) == "function" and type(host.GetFrameStrata) == "function" then
+    pcall(hover.SetFrameStrata, hover, host:GetFrameStrata() or "MEDIUM")
+  end
+  if type(hover.SetFrameLevel) == "function" and type(host.GetFrameLevel) == "function" then
+    pcall(hover.SetFrameLevel, hover, (host:GetFrameLevel() or 1) + 1)
+  end
+
+  local sheen = hover:CreateTexture(nil, "OVERLAY", nil, 4)
+  sheen:SetPoint("TOPLEFT", 2, -2)
+  sheen:SetPoint("BOTTOMRIGHT", -2, 2)
+  sheen:SetColorTexture(1.0, 0.90, 0.55, 0.24)
+  if type(sheen.SetBlendMode) == "function" then pcall(sheen.SetBlendMode, sheen, "ADD") end
+
+  local function edge()
+    local t = hover:CreateTexture(nil, "OVERLAY", nil, 6)
+    t:SetColorTexture(1.0, 0.88, 0.32, 0.96)
+    if type(t.SetSnapToPixelGrid) == "function" then pcall(t.SetSnapToPixelGrid, t, false) end
+    if type(t.SetTexelSnappingBias) == "function" then pcall(t.SetTexelSnappingBias, t, 0) end
+    return t
+  end
+  local top = edge()
+  top:SetHeight(2)
+  top:SetPoint("TOPLEFT", 0, 0)
+  top:SetPoint("TOPRIGHT", 0, 0)
+
+  local bot = edge()
+  bot:SetHeight(2)
+  bot:SetPoint("BOTTOMLEFT", 0, 0)
+  bot:SetPoint("BOTTOMRIGHT", 0, 0)
+
+  local left = edge()
+  left:SetWidth(2)
+  left:SetPoint("TOPLEFT", 0, -2)
+  left:SetPoint("BOTTOMLEFT", 0, 2)
+
+  local right = edge()
+  right:SetWidth(2)
+  right:SetPoint("TOPRIGHT", 0, -2)
+  right:SetPoint("BOTTOMRIGHT", 0, 2)
+
+  hover:Hide()
+  btn:HookScript("OnEnter", function() hover:Show() end)
+  btn:HookScript("OnLeave", function() hover:Hide() end)
+  btn:HookScript("OnHide", function() hover:Hide() end)
+  return hover
+end
+
 local function makeSolidRow(parent, height, slotSize, iconPath, onClick)
   local okTpl, btn = pcall(CreateFrame, "Button", nil, parent, "BackdropTemplate")
   if not okTpl or type(btn) ~= "table" then btn = CreateFrame("Button", nil, parent) end
@@ -850,15 +902,16 @@ function Panel:BuildItemMenu(host)
   local catcher = CreateFrame("Button", nil, UIParent)
   catcher:SetAllPoints(UIParent)
   catcher:SetFrameStrata("HIGH")
-  catcher:SetFrameLevel((host:GetFrameLevel() or 20) + 35)
+  catcher:SetFrameLevel(10)
   catcher:EnableMouse(true)
   catcher:Hide()
   catcher:SetScript("OnClick", function() Panel:CloseItemMenu() end)
 
-  local okP, pop = pcall(CreateFrame, "Frame", nil, host, "BackdropTemplate")
-  if not okP or type(pop) ~= "table" then pop = CreateFrame("Frame", nil, host) end
-  pop:SetFrameStrata("HIGH")
-  pop:SetFrameLevel((host:GetFrameLevel() or 20) + 40)
+  local okP, pop = pcall(CreateFrame, "Frame", "PadBankItemMenu", host, "BackdropTemplate")
+  if not okP or type(pop) ~= "table" then pop = CreateFrame("Frame", "PadBankItemMenu", host) end
+  if type(pop.SetFixedFrameStrata) == "function" then pcall(pop.SetFixedFrameStrata, pop, true) end
+  pop:SetFrameStrata("DIALOG")
+  pop:SetFrameLevel(20)
   pop:SetSize(240, 190)
   pop:SetPoint("CENTER", host, "CENTER", 0, 10)
   pop:EnableMouse(true)
@@ -1000,8 +1053,15 @@ function Panel:OpenItemMenu(rec, anchorNode)
     end
   end
   pop:SetHeight(36 + #actions * 28)
-  if pop.catcher then pop.catcher:Show() end
+  if pop.catcher then
+    pop.catcher:SetFrameStrata("HIGH")
+    pop.catcher:SetFrameLevel(10)
+    pop.catcher:Show()
+  end
+  pop:SetFrameStrata("DIALOG")
+  pop:SetFrameLevel(20)
   pop:Show()
+  if type(pop.Raise) == "function" then pcall(pop.Raise, pop) end
   self.frame.pbkPopup = pop
   if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
     local nodes = ns.Gamepad:CollectNodes(self.frame)
@@ -1127,6 +1187,7 @@ local function createBankSlotButton(parent)
     end
   end)
   s:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  s.pbkHover = attachSlotHover(s)
   return s
 end
 
@@ -1309,6 +1370,7 @@ local function buildVaultHero(heroPane, topBar)
       Panel:UpdateTrayText()
       if GameTooltip then GameTooltip:Hide() end
     end)
+    b.pbkHover = attachSlotHover(b)
     b:Hide()
     ui.tabBtns[i] = b
   end
@@ -1422,6 +1484,7 @@ local function buildDepositPanes(leftPane, rightPane)
       end
     end)
     s:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    s.pbkHover = attachSlotHover(s)
     ui.slots[i] = s
   end
 
@@ -1629,6 +1692,7 @@ local function buildWithdrawPanes(leftPane, rightPane)
       end
     end)
     s:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    s.pbkHover = attachSlotHover(s)
     ui.slots[i] = s
   end
 
@@ -1856,6 +1920,7 @@ local function buildAltsPanes(leftPane, rightPane)
       end
     end)
     s:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    s.pbkHover = attachSlotHover(s)
     altView.slots[i] = s
   end
 

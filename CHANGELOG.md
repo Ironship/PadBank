@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.6
+
+- **Item Slot Mouse Hover Highlight**:
+  - Added a crisp 2px golden hover border and soft additive icon sheen across Vault / Warband / Reagent Bank slots, Deposit & Withdraw item slots, Alts tab item slots, and bank bag/tab selector buttons so hovered items stand out immediately.
+- **Item Menu Popup Layering Fix**:
+  - Raised `PadBankItemMenu` to `DIALOG` strata (`SetFixedFrameStrata(true)` + `Raise()`) above its `HIGH` click-outside catcher so `SetToplevel(true)` can never push the menu underneath its catcher.
+
 ## 0.1.5
 
 - **Bottom Stats Footer & Top-Bar Vault Toolbar**:
