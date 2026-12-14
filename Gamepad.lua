@@ -490,7 +490,11 @@ end
 function Gamepad:SyncBridge()
   self:HookOnScreenKeyboard()
   self:HookBlockingOverlays()
-  if ns.Compat.InCombat() then return end
+  if ns.Compat.InCombat() then
+    self:SyncCatcher(false, false)
+    self:SyncPassiveDetectors()
+    return
+  end
   local target = self:ActiveTarget()
   local padMode = ns.Compat.IsGamepadMode()
   self:SyncPassiveDetectors(target, padMode)

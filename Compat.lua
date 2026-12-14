@@ -91,13 +91,18 @@ function Compat.InitInputMode()
   Compat.livePadActive = false
 end
 
-function Compat.NotifyInputActivity(isGamepad)
-  local active = (isGamepad == true)
-  local prevLive = Compat.livePadActive
-  local prevMode = Compat.IsGamepadMode()
-  Compat.livePadActive = active
-  local newMode = Compat.IsGamepadMode()
-  if prevMode ~= newMode or prevLive ~= active then
+function Compat.NotifyInputActivity(isPad)
+  isPad = (isPad == true)
+  local prev = Compat.IsGamepadMode()
+  Compat.livePadActive = isPad
+  local now = Compat.IsGamepadMode()
+  if now ~= prev then
+    if ns.Panel and ns.Panel.frame and ns.Panel.OnInputModeChanged then
+      ns.Panel:OnInputModeChanged()
+    elseif ns.Gamepad then
+      if not now and ns.Gamepad.ClearSelection then ns.Gamepad:ClearSelection() end
+      if ns.Gamepad.SyncBridge then ns.Gamepad:SyncBridge() end
+    end
     if type(ns.UpdateInputHints) == "function" then
       ns.UpdateInputHints()
     end
@@ -199,44 +204,61 @@ end
 
 function Compat.ApplyGradient(tex, orientation, r1, g1, b1, a1, r2, g2, b2, a2)
   if type(tex) ~= "table" then return end
-  if type(tex.SetColorTexture) == "function" then
-    tex:SetColorTexture(1, 1, 1, 1)
-  elseif type(tex.SetTexture) == "function" then
-    tex:SetTexture("Interface\\Buttons\\WHITE8X8")
-  end
-  if type(tex.SetGradient) == "function" and type(CreateColor) == "function" then
-    local ok = pcall(tex.SetGradient, tex, orientation, CreateColor(r1, g1, b1, a1), CreateColor(r2, g2, b2, a2))
+  tex:SetColorTexture(1, 1, 1, 1)
+  if type(CreateColor) == "function" and type(tex.SetGradient) == "function" then
+    local ok = pcall(tex.SetGradient, tex, orientation,
+      CreateColor(r1, g1, b1, a1),
+      CreateColor(r2, g2, b2, a2))
     if ok then return end
   end
   if type(tex.SetGradientAlpha) == "function" then
-    pcall(tex.SetGradientAlpha, tex, orientation, r1, g1, b1, a1, r2, g2, b2, a2)
-    return
+    local ok = pcall(tex.SetGradientAlpha, tex, orientation, r1, g1, b1, a1, r2, g2, b2, a2)
+    if ok then return end
   end
-  if type(tex.SetColorTexture) == "function" then
-    tex:SetColorTexture(r1, g1, b1, math.max(a1 or 0, a2 or 0) * 0.5)
-  end
+  tex:SetColorTexture(r1, g1, b1, math.max(a1 or 0, a2 or 0) * 0.25)
 end
 
 function Compat.CreateCheckButton(parent, size)
-  size = size or 22
-  local ok, cb = pcall(CreateFrame, "CheckButton", nil, parent, "UICheckButtonTemplate")
-  if not ok or type(cb) ~= "table" then
-    cb = CreateFrame("CheckButton", nil, parent)
-    cb:SetNormalTexture("Interface\\Buttons\\UI-CheckBox-Up")
-    cb:SetPushedTexture("Interface\\Buttons\\UI-CheckBox-Down")
-    cb:SetHighlightTexture("Interface\\Buttons\\UI-CheckBox-Highlight", "ADD")
-    cb:SetCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check")
-    cb:SetDisabledCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check-Disabled")
+  size = size or 24
+  local ok, btn = pcall(CreateFrame, "CheckButton", nil, parent, "UICheckButtonTemplate")
+  if not ok or type(btn) ~= "table" then
+    btn = CreateFrame("CheckButton", nil, parent)
   end
-  cb:SetSize(size, size)
-  if type(cb.text) == "table" and type(cb.text.SetText) == "function" then
-    cb.text:SetText("")
-    cb.text:Hide()
-  elseif type(cb.Text) == "table" and type(cb.Text.SetText) == "function" then
-    cb.Text:SetText("")
-    cb.Text:Hide()
+  btn:SetSize(size, size)
+
+  if not (type(btn.GetNormalTexture) == "function" and btn:GetNormalTexture()) then
+    btn:SetNormalTexture("Interface\\Buttons\\UI-CheckBox-Up")
   end
-  return cb
+  if not (type(btn.GetPushedTexture) == "function" and btn:GetPushedTexture()) then
+    btn:SetPushedTexture("Interface\\Buttons\\UI-CheckBox-Down")
+  end
+  if not (type(btn.GetHighlightTexture) == "function" and btn:GetHighlightTexture()) then
+    btn:SetHighlightTexture("Interface\\Buttons\\UI-CheckBox-Highlight", "ADD")
+  end
+  if not (type(btn.GetCheckedTexture) == "function" and btn:GetCheckedTexture()) then
+    btn:SetCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check")
+  end
+  if not (type(btn.GetDisabledCheckedTexture) == "function" and btn:GetDisabledCheckedTexture()) then
+    btn:SetDisabledCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check-Disabled")
+  end
+
+  local getters = {
+    "GetNormalTexture", "GetPushedTexture", "GetHighlightTexture",
+    "GetCheckedTexture", "GetDisabledCheckedTexture",
+  }
+  for _, g in ipairs(getters) do
+    local tex = type(btn[g]) == "function" and btn[g](btn) or nil
+    if type(tex) == "table" and type(tex.SetAllPoints) == "function" then
+      tex:ClearAllPoints()
+      tex:SetAllPoints(btn)
+    end
+  end
+  if type(btn.text) == "table" and type(btn.text.SetText) == "function" then
+    btn.text:SetText("")
+  elseif type(btn.Text) == "table" and type(btn.Text.SetText) == "function" then
+    btn.Text:SetText("")
+  end
+  return btn
 end
 
 function Compat.CreateArrowButton(parent, direction, size, onClick)
@@ -306,20 +328,20 @@ function Compat.CreateClearButton(parent, size, onClick)
   local btn = CreateFrame("Button", nil, parent)
   btn:SetSize(size, size)
   local tex = btn:CreateTexture(nil, "ARTWORK")
-  tex:SetSize(math.max(10, size - 4), math.max(10, size - 4))
-  tex:SetPoint("CENTER", 0, 0)
-  if Compat.HasAtlas("common-search-clearbutton") then
+  tex:SetAllPoints()
+  if type(tex.SetAtlas) == "function" and Compat.HasAtlas("common-search-clearbutton") then
     tex:SetAtlas("common-search-clearbutton")
-    tex:SetVertexColor(0.88, 0.82, 0.68, 0.85)
+    tex:SetVertexColor(0.88, 0.80, 0.64, 0.85)
   else
     tex:SetTexture("Interface\\FriendsFrame\\ClearBroadcastIcon")
-    tex:SetVertexColor(0.88, 0.82, 0.68, 0.85)
+    tex:SetVertexColor(0.88, 0.80, 0.64, 0.85)
   end
+  btn.tex = tex
   btn.icon = tex
-  btn:SetScript("OnEnter", function() tex:SetVertexColor(1, 0.90, 0.45, 1) end)
-  btn:SetScript("OnLeave", function() tex:SetVertexColor(0.88, 0.82, 0.68, 0.85) end)
-  btn:SetScript("OnMouseDown", function() tex:ClearAllPoints(); tex:SetPoint("CENTER", 1, -1) end)
-  btn:SetScript("OnMouseUp", function() tex:ClearAllPoints(); tex:SetPoint("CENTER", 0, 0) end)
+  btn:SetScript("OnEnter", function() tex:SetVertexColor(1.0, 0.90, 0.50, 1.0) end)
+  btn:SetScript("OnLeave", function() tex:SetVertexColor(0.88, 0.80, 0.64, 0.85) end)
+  btn:SetScript("OnMouseDown", function() tex:ClearAllPoints(); tex:SetPoint("TOPLEFT", 1, -1); tex:SetPoint("BOTTOMRIGHT", 1, -1) end)
+  btn:SetScript("OnMouseUp", function() tex:ClearAllPoints(); tex:SetAllPoints() end)
   if type(onClick) == "function" then
     btn:SetScript("OnClick", onClick)
   end

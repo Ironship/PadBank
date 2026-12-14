@@ -2785,62 +2785,14 @@ function Panel:Create()
   prompt.text:SetPoint("CENTER", 0, 0)
   self.promptBar = prompt
 
-  if type(f.EnableKeyboard) == "function" then
-    f:SetScript("OnKeyDown", function(selfFrame, key)
-      if ns.Compat.InCombat() then return end
-      if type(key) == "string" and not key:match("^PAD") then
-        if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
-      end
-      local typing = type(GetCurrentKeyBoardFocus) == "function" and GetCurrentKeyBoardFocus() ~= nil
-      if typing then
-        if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true) end
-        return
-      end
-      local ctrl = type(IsControlKeyDown) == "function" and IsControlKeyDown()
-      local alt = type(IsAltKeyDown) == "function" and IsAltKeyDown()
-      if key == "ESCAPE" then
-        if Panel.itemMenu and Panel.itemMenu:IsShown() then
-          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
-          Panel:CloseItemMenu()
-        elseif ns.Engine:IsRunning() then
-          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
-          ns.Engine:Stop(true)
-        elseif Panel.activeTab == "alts" and Panel.selectedAlt then
-          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
-          Panel.selectedAlt = nil
-          Panel:Refresh()
-        else
-          local wasLive = ns.bankOpen == true
-          Panel:CloseBank()
-          local bank = _G.BankFrame
-          local bankStillOpen = wasLive and type(bank) == "table" and type(bank.IsShown) == "function" and bank:IsShown() == true
-          if type(selfFrame.SetPropagateKeyboardInput) == "function" then
-            pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, bankStillOpen)
-          end
-        end
-      elseif ctrl and key == "F" then
-        local targetEdit = nil
-        if Panel.activeTab == "vault" and Panel.vaultUI then targetEdit = Panel.vaultUI.searchEdit
-        elseif Panel.activeTab == "deposit" and Panel.depUI then targetEdit = Panel.depUI.searchEdit
-        elseif Panel.activeTab == "withdraw" and Panel.withUI then targetEdit = Panel.withUI.searchEdit
-        elseif Panel.activeTab == "alts" then
-          targetEdit = (Panel.selectedAlt and Panel.altsUI and Panel.altsUI.altViewEdit) or (Panel.altsRight and Panel.altsRight.searchEdit)
-        end
-        if targetEdit then
-          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
-          targetEdit:SetFocus()
-        elseif type(selfFrame.SetPropagateKeyboardInput) == "function" then
-          pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true)
-        end
-      elseif alt and (key == "1" or key == "2" or key == "3" or key == "4" or key == "5") then
-        if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
-        local tabMap = { ["1"] = "vault", ["2"] = "deposit", ["3"] = "withdraw", ["4"] = "alts", ["5"] = "settings" }
-        Panel:SelectTab(tabMap[key])
-        ns.Compat.PlaySound("click")
-      elseif type(selfFrame.SetPropagateKeyboardInput) == "function" then
-        pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true)
-      end
-    end)
+  -- Use Blizzard's UISpecialFrames for Escape closing instead of EnableKeyboard(true),
+  -- so WASD movement, action keys, and closing the bank are never blocked in combat.
+  if type(_G.UISpecialFrames) == "table" then
+    local exists = false
+    for _, name in ipairs(_G.UISpecialFrames) do
+      if name == "PadBankPanel" then exists = true break end
+    end
+    if not exists then table.insert(_G.UISpecialFrames, "PadBankPanel") end
   end
 
   f:HookScript("OnMouseDown", function()
@@ -2891,10 +2843,6 @@ function Panel:Create()
   f:SetScript("OnShow", function()
     Panel.bagFocus = false
     f.pbkPadActive = true
-    if not ns.Compat.InCombat() and type(f.EnableKeyboard) == "function" then
-      pcall(f.EnableKeyboard, f, true)
-      if type(f.SetPropagateKeyboardInput) == "function" then pcall(f.SetPropagateKeyboardInput, f, true) end
-    end
     Panel:ApplySettings()
     Panel:Refresh()
     Panel:ApplyPosition()
@@ -2914,9 +2862,6 @@ function Panel:Create()
       Panel.bagReturnCatcher:Hide()
     end
     Panel:CloseItemMenu()
-    if not ns.Compat.InCombat() and type(f.EnableKeyboard) == "function" then
-      pcall(f.EnableKeyboard, f, false)
-    end
     if ns.Gamepad.selectedHost == f then ns.Gamepad:ClearSelection() end
     ns.Gamepad:SyncFramePad()
     if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.IsShown) == "function" and _G.PadBagAPI.IsShown() then

@@ -504,12 +504,27 @@ events:SetScript("OnEvent", function(_, event, arg1)
     if ns.Gamepad and ns.Gamepad.OnCombatChanged then
       ns.Gamepad:OnCombatChanged(inCombat)
     end
+    if inCombat and ns.Panel then
+      if type(GetCurrentKeyBoardFocus) == "function" then
+        local focus = GetCurrentKeyBoardFocus()
+        if focus and ns.Panel.frame and type(focus.IsDescendantOf) == "function"
+            and pcall(focus.IsDescendantOf, focus, ns.Panel.frame)
+            and type(focus.ClearFocus) == "function" then
+          pcall(focus.ClearFocus, focus)
+        end
+      end
+      if ns.Panel.CloseItemMenu then pcall(ns.Panel.CloseItemMenu, ns.Panel) end
+      if ns.Panel.frame and ns.Panel.frame:IsShown() then
+        if ns.Panel.UpdateChrome then pcall(ns.Panel.UpdateChrome, ns.Panel) end
+        if ns.Panel.UpdateTrayText then pcall(ns.Panel.UpdateTrayText, ns.Panel) end
+      end
+    end
     return
   end
 
   if event == "INPUT_DEVICE_INTERFACE_TRANSITION" or event == "GAME_PAD_ACTIVE_CHANGED" then
     if event == "GAME_PAD_ACTIVE_CHANGED" and ns.Compat.SetLiveGamepadActive then
-      ns.Compat.SetLiveGamepadActive(arg1)
+      ns.Compat.SetLiveGamepadActive(arg1 == true)
     end
     if ns.Panel and ns.Panel.OnInputModeChanged then
       ns.Panel:OnInputModeChanged()

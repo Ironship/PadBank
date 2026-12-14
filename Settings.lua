@@ -593,28 +593,19 @@ function Settings:EnsureStandalone()
     if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
   end)
 
-  if type(w.EnableKeyboard) == "function" then
-    w:SetScript("OnKeyDown", function(selfFrame, key)
-      if ns.Compat.InCombat() then return end
-      if type(key) == "string" and not key:match("^PAD") then
-        if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
-      end
-      if key == "ESCAPE" then
-        if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
-        w:Hide()
-      elseif type(selfFrame.SetPropagateKeyboardInput) == "function" then
-        pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true)
-      end
-    end)
+  -- Register in UISpecialFrames so Esc closes PadBankSettingsWindow cleanly even in combat
+  -- without ever calling EnableKeyboard(true) or swallowing WASD / action keys.
+  if type(_G.UISpecialFrames) == "table" then
+    local exists = false
+    for _, name in ipairs(_G.UISpecialFrames) do
+      if name == "PadBankSettingsWindow" then exists = true break end
+    end
+    if not exists then table.insert(_G.UISpecialFrames, "PadBankSettingsWindow") end
   end
 
   w:SetScript("OnShow", function()
     w.pbkPadActive = true
     Settings:ApplyStandaloneScale()
-    if not ns.Compat.InCombat() and type(w.EnableKeyboard) == "function" then
-      pcall(w.EnableKeyboard, w, true)
-      if type(w.SetPropagateKeyboardInput) == "function" then pcall(w.SetPropagateKeyboardInput, w, true) end
-    end
     Settings:Refresh()
     if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
       ns.Gamepad:SyncBridge()
@@ -625,9 +616,6 @@ function Settings:EnsureStandalone()
   w:SetScript("OnHide", function()
     w.pbkPadActive = false
     Settings:DisarmReset()
-    if not ns.Compat.InCombat() and type(w.EnableKeyboard) == "function" then
-      pcall(w.EnableKeyboard, w, false)
-    end
     ns.Gamepad:SyncBridge()
   end)
 
