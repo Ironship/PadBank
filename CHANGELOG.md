@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.14
+
+- **Borderless Cutout Action Icons on Hover (Suite Parity with PadBag)**:
+  - Added crisp 64×64 transparent cutout icons (`Media/Actions/withdraw.tga`, `Media/Actions/deposit.tga`) matching PadBag's unified style.
+  - Hovering a live bank item in **Vault** or **Withdraw** now displays a borderless 26×26 satchel cutout (Withdraw to bag) beside the pointer and appends the Withdraw action icon to the inspector meta line; hovering a bag item in **Deposit** displays the banker-sacks cutout (Deposit to bank), with guaranteed hide on leave, drag, popup menu, tab switch, gamepad mode, and window hide.
+
 ## 0.1.13
 
 - **Themes & Transparent Chrome Rework**:

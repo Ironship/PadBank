@@ -924,12 +924,96 @@ function Panel:UpdateInspector(rec)
   if rec.itemSubType and rec.itemSubType ~= "" then parts[#parts + 1] = rec.itemSubType
   elseif rec.itemType and rec.itemType ~= "" then parts[#parts + 1] = rec.itemType end
   if rec.ilvl and rec.ilvl > 1 then parts[#parts + 1] = "iLvl " .. rec.ilvl end
+  if ns.bankOpen and not rec.offline and ns.Compat.ACTION_ICONS and ns.Compat.ACTION_ICONS.withdraw then
+    parts[#parts + 1] = ns.Compat.IconMarkup(ns.Compat.ACTION_ICONS.withdraw, 12) .. " |cffffd200" .. ns.L("menuWithdrawAll") .. "|r"
+  end
   ins.meta:SetText(table.concat(parts, " · "))
 
   local inBags = (ns.Engine.bagItemCounts and ns.Engine.bagItemCounts[rec.itemID]) or 0
   local inBank = (ns.Engine.bankItemCounts and ns.Engine.bankItemCounts[rec.itemID]) or (rec.count or 1)
   ins.counts:SetText(ns.L("inspCounts", inBags, inBank))
   ins.loc:SetText(string.format("%s · #%d", rec.tabName or "Bank", rec.slot or 0))
+end
+
+local function isCursorBusy()
+  return (type(CursorHasItem) == "function" and CursorHasItem())
+    or (type(CursorHasSpell) == "function" and CursorHasSpell())
+    or (type(CursorHasMoney) == "function" and CursorHasMoney())
+    or (type(CursorHasMacro) == "function" and CursorHasMacro())
+end
+
+local function positionCursorBadge(badge)
+  if type(GetCursorPosition) ~= "function" then return end
+  local cx, cy = GetCursorPosition()
+  local scale = (UIParent and type(UIParent.GetEffectiveScale) == "function" and UIParent:GetEffectiveScale()) or 1
+  if scale <= 0 then scale = 1 end
+  badge:ClearAllPoints()
+  badge:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", (cx / scale) + 14, (cy / scale) - 14)
+end
+
+local function ensureActionCursorBadge(panel)
+  local badge = panel._cursorBadge
+  if type(badge) == "table" then return badge end
+  local f = CreateFrame("Frame", nil, UIParent)
+  f:SetSize(26, 26)
+  f:SetFrameStrata("TOOLTIP")
+  f:SetFrameLevel(100)
+  f:EnableMouse(false)
+  f.shadow = f:CreateTexture(nil, "BORDER")
+  f.shadow:SetPoint("TOPLEFT", 1.5, -1.5)
+  f.shadow:SetPoint("BOTTOMRIGHT", 1.5, -1.5)
+  f.shadow:SetTexCoord(0, 1, 0, 1)
+  f.shadow:SetVertexColor(0, 0, 0, 0.55)
+  f.icon = f:CreateTexture(nil, "ARTWORK")
+  f.icon:SetAllPoints()
+  f.icon:SetTexCoord(0, 1, 0, 1)
+  f:Hide()
+  panel._cursorBadge = f
+  return f
+end
+
+local function hideActionCursorBadge(panel)
+  local badge = panel._cursorBadge
+  if type(badge) == "table" then
+    badge:SetScript("OnUpdate", nil)
+    badge:Hide()
+  end
+end
+
+-- Borderless 26x26 transparent cutout icon beside the pointer in MKB mode
+-- (matches PadBag's unified action-cutout style).
+function Panel:SetActionCursor(iconPath, ownerSlot)
+  if ownerSlot ~= nil then self._hoveredSlot = ownerSlot end
+  local padLike = ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive()
+  local blocked = padLike or isCursorBusy()
+    or (self.itemMenu and self.itemMenu:IsShown())
+    or (self.frame and not self.frame:IsShown())
+  if type(iconPath) ~= "string" or iconPath == "" or blocked then
+    hideActionCursorBadge(self)
+    return
+  end
+  local badge = ensureActionCursorBadge(self)
+  if self._cursorBadgeIcon ~= iconPath then
+    badge.shadow:SetTexture(iconPath)
+    badge.icon:SetTexture(iconPath)
+    self._cursorBadgeIcon = iconPath
+  end
+  positionCursorBadge(badge)
+  if not badge:IsShown() then
+    badge:Show()
+    badge:SetScript("OnUpdate", function(selfB)
+      local slot = Panel._hoveredSlot
+      if not Panel.frame or not Panel.frame:IsShown()
+          or (Panel.itemMenu and Panel.itemMenu:IsShown()) or isCursorBusy()
+          or ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive()
+          or (slot and (not slot:IsVisible() or (type(slot.IsMouseOver) == "function" and not slot:IsMouseOver()))) then
+        Panel._hoveredSlot = nil
+        Panel:SetActionCursor(nil)
+        return
+      end
+      positionCursorBadge(selfB)
+    end)
+  end
 end
 
 function Panel:BuildItemMenu(host)
@@ -1038,6 +1122,8 @@ end
 
 function Panel:OpenItemMenu(rec, anchorNode)
   if not rec or rec.empty or not self.itemMenu then return end
+  self._hoveredSlot = nil
+  self:SetActionCursor(nil)
   local pop = self.itemMenu
   self.menuAnchorNode = anchorNode
   pop.title:SetText(ns.Compat.IconMarkup(rec.icon, 14) .. " " .. tostring(rec.name or ""))
@@ -1253,6 +1339,11 @@ local function createBankSlotButton(parent)
   s:SetScript("OnEnter", function(selfBtn)
     local rec = selfBtn.pbkRec
     Panel:UpdateInspector(rec)
+    if ns.bankOpen and rec and not rec.empty and not rec.offline and not rec.locked then
+      Panel:SetActionCursor(ns.Compat.ACTION_ICONS and ns.Compat.ACTION_ICONS.withdraw, selfBtn)
+    else
+      Panel:SetActionCursor(nil)
+    end
     if GameTooltip and rec and not rec.empty then
       GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
       if rec.offline or not ns.bankOpen then
@@ -1263,7 +1354,11 @@ local function createBankSlotButton(parent)
       GameTooltip:Show()
     end
   end)
-  s:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  s:SetScript("OnLeave", function(selfBtn)
+    if Panel._hoveredSlot == selfBtn then Panel._hoveredSlot = nil end
+    Panel:SetActionCursor(nil)
+    if GameTooltip then GameTooltip:Hide() end
+  end)
   s.pbkHover = attachSlotHover(s)
   return s
 end
@@ -1582,13 +1677,22 @@ local function buildDepositPanes(leftPane, rightPane)
     end)
     s:SetScript("OnEnter", function(selfBtn)
       local rec = selfBtn.pbkBagRec
+      if ns.bankOpen and rec and not rec.locked then
+        Panel:SetActionCursor(ns.Compat.ACTION_ICONS and ns.Compat.ACTION_ICONS.deposit, selfBtn)
+      else
+        Panel:SetActionCursor(nil)
+      end
       if rec and GameTooltip then
         GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
         pcall(GameTooltip.SetBagItem, GameTooltip, rec.bag, rec.slot)
         GameTooltip:Show()
       end
     end)
-    s:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    s:SetScript("OnLeave", function(selfBtn)
+      if Panel._hoveredSlot == selfBtn then Panel._hoveredSlot = nil end
+      Panel:SetActionCursor(nil)
+      if GameTooltip then GameTooltip:Hide() end
+    end)
     s.pbkHover = attachSlotHover(s)
     ui.slots[i] = s
   end
@@ -1803,6 +1907,11 @@ local function buildWithdrawPanes(leftPane, rightPane)
     end)
     s:SetScript("OnEnter", function(selfBtn)
       local rec = selfBtn.pbkWithRec
+      if ns.bankOpen and rec and not rec.offline and not rec.locked then
+        Panel:SetActionCursor(ns.Compat.ACTION_ICONS and ns.Compat.ACTION_ICONS.withdraw, selfBtn)
+      else
+        Panel:SetActionCursor(nil)
+      end
       if rec and GameTooltip then
         GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
         if rec.offline or not ns.bankOpen then
@@ -1813,7 +1922,11 @@ local function buildWithdrawPanes(leftPane, rightPane)
         GameTooltip:Show()
       end
     end)
-    s:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    s:SetScript("OnLeave", function(selfBtn)
+      if Panel._hoveredSlot == selfBtn then Panel._hoveredSlot = nil end
+      Panel:SetActionCursor(nil)
+      if GameTooltip then GameTooltip:Hide() end
+    end)
     s.pbkHover = attachSlotHover(s)
     ui.slots[i] = s
   end
@@ -2979,6 +3092,8 @@ function Panel:Create()
     ns.Gamepad:SyncFramePad()
   end)
   f:SetScript("OnHide", function()
+    Panel._hoveredSlot = nil
+    Panel:SetActionCursor(nil)
     f.pbkPadActive = false
     Panel.bagFocus = false
     if Panel.bagReturnCatcher and Panel.bagReturnCatcher:IsShown() then
@@ -3051,6 +3166,8 @@ end
 
 function Panel:SelectTab(tab)
   if tab ~= "vault" and tab ~= "deposit" and tab ~= "withdraw" and tab ~= "alts" and tab ~= "settings" then tab = "vault" end
+  self._hoveredSlot = nil
+  self:SetActionCursor(nil)
   self:CloseItemMenu()
   self.activeTab = tab
   if ns.Settings and ns.Settings.DisarmReset then ns.Settings:DisarmReset() end
@@ -4341,6 +4458,8 @@ end
 
 function Panel:Hide()
   if ns.Settings and ns.Settings.DisarmReset then ns.Settings:DisarmReset() end
+  self._hoveredSlot = nil
+  if self.SetActionCursor then self:SetActionCursor(nil) end
   if self.bagFocus then self:SetBagFocus(false) end
   self:CloseItemMenu()
   if self.frame and self.frame:IsShown() then self.frame:Hide() end
