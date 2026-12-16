@@ -578,22 +578,44 @@ end
 ------------------------------------------------------------------------
 
 local returnToPadBankBtn
+local returnBtnHooked = false
+local showReturnButton
 
-local function showReturnButton(shown)
-  if not shown then
+local function ensureReturnBtnHook()
+  local bank = _G.BankFrame
+  if returnBtnHooked or type(bank) ~= "table" or type(bank.HookScript) ~= "function" then return end
+  returnBtnHooked = true
+  bank:HookScript("OnShow", function()
+    if Panel.showingBlizzard then showReturnButton(true) end
+  end)
+  bank:HookScript("OnHide", function()
+    showReturnButton(false)
+  end)
+end
+
+showReturnButton = function(shown)
+  if not shown or not Panel.showingBlizzard then
     if returnToPadBankBtn then returnToPadBankBtn:Hide() end
     return
   end
-  if not returnToPadBankBtn and _G.BankFrame then
+  ensureReturnBtnHook()
+  local bank = _G.BankFrame
+  if type(bank) ~= "table" or not (type(bank.IsVisible) == "function" and bank:IsVisible()) then
+    if returnToPadBankBtn then returnToPadBankBtn:Hide() end
+    return
+  end
+  if not returnToPadBankBtn then
     returnToPadBankBtn = makeWoWButton(UIParent, 94, 24, "PadBank", function()
       Panel.showingBlizzard = false
       showReturnButton(false)
       Panel:ShowForBank()
     end)
     returnToPadBankBtn:SetFrameStrata("HIGH")
-    returnToPadBankBtn:SetPoint("BOTTOMRIGHT", _G.BankFrame, "TOPRIGHT", 0, 4)
   end
-  if returnToPadBankBtn then returnToPadBankBtn:Show() end
+  returnToPadBankBtn:ClearAllPoints()
+  -- Inside the BankFrame title bar (left of its close button) instead of floating above it.
+  returnToPadBankBtn:SetPoint("TOPRIGHT", bank, "TOPRIGHT", -38, -5)
+  returnToPadBankBtn:Show()
 end
 
 local function disableTreeMouse(root, saved)
@@ -663,6 +685,7 @@ function Panel:SwitchToBlizzardUI()
   self.showingBlizzard = true
   self:Hide()
   self:SuppressBlizzardBank(false)
+  ensureReturnBtnHook()
   if ns.bankOpen then showReturnButton(true) end
 end
 
@@ -926,7 +949,7 @@ function Panel:BuildItemMenu(host)
   pop.closeBtn = closeBtn
 
   pop.btns = {}
-  for i = 1, 5 do
+  for i = 1, 6 do
     local okB, b = pcall(CreateFrame, "Button", nil, pop, "BackdropTemplate")
     if not okB or type(b) ~= "table" then b = CreateFrame("Button", nil, pop) end
     b:SetHeight(24)
@@ -964,6 +987,25 @@ function Panel:BuildItemMenu(host)
   return pop
 end
 
+local function bindRecToActionBar(rec)
+  local status, slot = ns.Compat.PlaceBagItemOnActionBar(rec.bag, rec.slot, rec.itemID or rec.id)
+  if status == "bound" then
+    ns.Print(ns.L("chatBoundActionBar", rec.name or "", slot or 0))
+    ns.Compat.PlaySound("done")
+  elseif status == "already" then
+    ns.Print(ns.L("chatActionBarAlready", rec.name or "", slot or 0))
+  elseif status == "cursor" then
+    ns.Print(ns.L("chatCursorBusy"))
+  elseif status == "full" then
+    ns.Print(ns.L("chatActionBarFull"))
+  elseif status == "combat" then
+    ns.Print(ns.L("chatCombatBlocked"))
+  else
+    ns.Print(ns.L("chatActionBarFail", rec.name or ""))
+  end
+  Panel:RequestRefresh()
+end
+
 function Panel:OpenItemMenu(rec, anchorNode)
   if not rec or rec.empty or not self.itemMenu then return end
   local pop = self.itemMenu
@@ -998,6 +1040,19 @@ function Panel:OpenItemMenu(rec, anchorNode)
           if not ok and msg then ns.Engine.statusText = msg end
           Panel:CloseItemMenu()
           Panel:RequestRefresh()
+        end,
+      }
+    end
+    if rec.bag ~= nil and rec.slot ~= nil then
+      local existingSlot = (rec.itemID or rec.id) and ns.Compat.FindItemActionSlot(rec.itemID or rec.id)
+      local emptySlot = (not existingSlot) and ns.Compat.FindEmptyActionSlot()
+      local bindText = existingSlot and ns.L("menuOnActionBar", existingSlot)
+        or (emptySlot and ("|cffffd200" .. ns.L("menuBindActionBar", emptySlot) .. "|r") or ns.L("menuActionBarFull"))
+      actions[#actions + 1] = {
+        text = bindText,
+        run = function()
+          Panel:CloseItemMenu()
+          bindRecToActionBar(rec)
         end,
       }
     end
@@ -3113,6 +3168,12 @@ function Panel:OnPadButton(key)
       self:OpenItemMenu(sel.pbkRec, sel)
       ns.Compat.PlaySound("click")
       return true
+    elseif self.activeTab == "deposit" and sel and sel.pbkBagRec and not sel.pbkBagRec.empty then
+      bindRecToActionBar(sel.pbkBagRec)
+      return true
+    elseif self.activeTab == "withdraw" and sel and sel.pbkWithRec and not sel.pbkWithRec.empty and not sel.pbkWithRec.offline then
+      bindRecToActionBar(sel.pbkWithRec)
+      return true
     elseif self.activeTab == "vault" and ns.bankOpen then
       ns.Engine:StartSort()
       return true
@@ -4115,7 +4176,9 @@ function Panel:InstallBankHooks()
   local bank = _G.BankFrame
   if type(bank) == "table" and type(bank.HookScript) == "function" then
     bank:HookScript("OnShow", function()
-      if not ns.bankOpen and ns.db and ns.db.enabled and ns.db.autoOpen and not Panel.showingBlizzard then
+      if Panel.showingBlizzard then
+        showReturnButton(true)
+      elseif not ns.bankOpen and ns.db and ns.db.enabled and ns.db.autoOpen and not Panel.showingBlizzard then
         ns.bankOpen = true
         ns.SaveLiveBankSnapshot()
         Panel:ShowForBank()

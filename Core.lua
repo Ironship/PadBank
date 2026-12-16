@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.1.6"
+ns.VERSION = "0.1.7"
 
 local DEFAULTS = {
   enabled = true,
@@ -26,6 +26,7 @@ local DEFAULTS = {
   -- Gamepad & appearance
   alwaysShowHints = false,
   panelScale = 100,            -- 75..135 (%)
+  fontScale = 100,             -- 75..150 (%) text-only size, independent of panelScale
   bankCols = 14,               -- 10..18 columns in dynamic vault grid
   slotSize = 36,               -- 30..46 px slot size
   panelAlpha = 94,             -- 50..100 (%)
@@ -303,6 +304,8 @@ function ns.Set(key, value)
     if ns.Panel and ns.Panel.Relocalize then ns.Panel:Relocalize() end
   elseif key == "alwaysShowHints" then
     ns.UpdateInputHints()
+  elseif key == "fontScale" then
+    if ns.Fonts and ns.Fonts.Update then ns.Fonts:Update() end
   elseif key == "enabled" then
     if not value then
       if ns.Engine and ns.Engine.Stop then ns.Engine:Stop(false) end

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.7
+
+- **Bind Items to the Action Bar**:
+  - Added **Bind to Action Bar #N** to the vault Item Menu (`[Y]`), matching Blizzard bags where Triangle/Y on an item puts it on the hotbar, and pressing `[Y]` on a live item in the Deposit or Withdraw tabs now binds it directly.
+- **Font Size Setting**:
+  - Added **Settings → Font size (75–150%)**, an independent live text-size stepper (Panel scale still sizes the window).
+- **Blizzard UI Return Button Fix**:
+  - The **PadBank** return button now sits inside the BankFrame title bar instead of floating above the window, and hides automatically when the Blizzard bank closes.
+
 ## 0.1.6
 
 - **Item Slot Mouse Hover Highlight**:
