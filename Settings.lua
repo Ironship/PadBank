@@ -353,6 +353,10 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
         ns.Set("theme", order[idx])
       end,
       fmt  = function() return ns.L("theme_" .. ((ns.db and ns.db.theme) or "classic")) end },
+    { kind = "step", key = "setPanelAlpha",
+      step = function(d) ns.Set("panelAlpha", math.max(15, math.min(100, (ns.db.panelAlpha or 94) + d * 5))) end,
+      canStep = function(d) local cur = ns.db and ns.db.panelAlpha or 94; return d < 0 and cur > 15 or cur < 100 end,
+      fmt  = function() return tostring(ns.db and ns.db.panelAlpha or 94) .. "%" end },
     { kind = "step", key = "setBankCols",
       step = function(d) ns.Set("bankCols", math.max(10, math.min(18, (ns.db.bankCols or 14) + d))) end,
       canStep = function(d) local v = (ns.db and ns.db.bankCols) or 14; return d < 0 and v > 10 or v < 18 end,
@@ -376,7 +380,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       or makeToggleRow(rightPane, 24, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, ry)
     r:SetPoint("TOPRIGHT", 0, ry)
-    ry = ry - 26
+    ry = ry - 24
     view.rows[#view.rows + 1] = r
   end
 
