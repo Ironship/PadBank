@@ -37,10 +37,10 @@ ns.Panel = Panel
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local WIN_WIDTH = 620
-local WIN_HEIGHT = 474
+local WIN_HEIGHT = 512
 local DUAL_WIN_WIDTH = 680
-local DUAL_WIN_HEIGHT = 474
-local RIGHT_PANE_W = 276
+local DUAL_WIN_HEIGHT = 512
+local RIGHT_PANE_W = 286
 local TRANSFER_RIGHT_W = 228
 local ALTS_RIGHT_W = 248
 local INITIAL_BANK_SLOTS = 120
@@ -69,6 +69,12 @@ local COLOR = {
   barBd   = { 0.36, 0.28, 0.18, 0.95 },
   insetBg = { 0.11, 0.08, 0.05, 0.95 },
   insetBd = { 0.42, 0.32, 0.18, 1.00 },
+  pillBg  = { 0.09, 0.07, 0.05, 0.98 },
+  pillBd  = { 0.55, 0.43, 0.24, 1.00 },
+  paperBg = { 0.95, 0.89, 0.74, 0.55 },
+  paperBd = { 0.32, 0.21, 0.09, 0.72 },
+  popBg   = { 0.09, 0.07, 0.05, 0.98 },
+  popBd   = { 0.86, 0.68, 0.28, 1.00 },
   ink     = { 0.14, 0.08, 0.02, 1.00 },
   inkRule = { 0.24, 0.15, 0.05, 0.60 },
 }
@@ -194,6 +200,7 @@ local function makeSection(parent, text)
   row.label:SetText(text)
   row.rule = row:CreateTexture(nil, "ARTWORK")
   row.rule:SetColorTexture(unpack(COLOR.inkRule))
+  if ns.Compat and ns.Compat.RegisterThemedRule then ns.Compat.RegisterThemedRule(row.rule) end
   row.rule:SetHeight(1)
   row.rule:SetPoint("LEFT", row.label, "RIGHT", 6, 0)
   row.rule:SetPoint("RIGHT", row, "RIGHT", 0, 0)
@@ -206,8 +213,11 @@ local function makeSearchBox(parent, placeholder, onChanged)
   box:SetHeight(24)
   if type(box.SetBackdrop) == "function" then
     box:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    box:SetBackdropColor(0.09, 0.07, 0.05, 0.96)
-    box:SetBackdropBorderColor(0.42, 0.32, 0.18, 1)
+    box:SetBackdropColor(unpack(COLOR.pillBg))
+    box:SetBackdropBorderColor(unpack(COLOR.pillBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(box, "pillBg", "pillBd")
+    end
   end
 
   local clearBtn = ns.Compat.CreateClearButton(box, 16)
@@ -258,7 +268,7 @@ local function makeSearchBox(parent, placeholder, onChanged)
     if ns.Gamepad and ns.Gamepad.SyncBridge then ns.Gamepad:SyncBridge() end
   end)
   edit:SetScript("OnEditFocusLost", function()
-    if type(box.SetBackdropBorderColor) == "function" then box:SetBackdropBorderColor(0.42, 0.32, 0.18, 1) end
+    if type(box.SetBackdropBorderColor) == "function" then box:SetBackdropBorderColor(unpack(COLOR.pillBd)) end
     if ns.Gamepad and ns.Gamepad.SyncBridge then ns.Gamepad:SyncBridge() end
   end)
   edit:SetScript("OnTextChanged", function(self)
@@ -286,6 +296,9 @@ local function makeSlotFrame(parent, size)
     slot:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
     slot:SetBackdropColor(unpack(COLOR.slotBg))
     slot:SetBackdropBorderColor(unpack(COLOR.slotBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(slot, "slotBg", "slotBd", { onlyBg = true })
+    end
   end
   slot.icon = slot:CreateTexture(nil, "ARTWORK")
   slot.icon:SetPoint("TOPLEFT", 2, -2)
@@ -356,6 +369,9 @@ local function makeSolidRow(parent, height, slotSize, iconPath, onClick)
     btn:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     btn:SetBackdropColor(unpack(COLOR.rowBg))
     btn:SetBackdropBorderColor(unpack(COLOR.rowBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(btn, "rowBg", "rowBd", { bgField = "pbkBaseBg", bdField = "pbkBaseBd" })
+    end
   end
 
   local slot = makeSlotFrame(btn, slotSize)
@@ -431,6 +447,9 @@ local function makeQuietToolBtn(parent, width, height, onClick)
     btn:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     btn:SetBackdropColor(unpack(COLOR.rowBg))
     btn:SetBackdropBorderColor(unpack(COLOR.rowBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(btn, "rowBg", "rowBd", { bgField = "pbkBaseBg", bdField = "pbkBaseBd" })
+    end
   end
   btn.label = setShadow(ns.Fonts:String(btn, "OVERLAY", "HighlightSmall"))
   btn.label:SetPoint("LEFT", 4, 0)
@@ -561,7 +580,7 @@ local function makeSideTab(parent, iconPath, tipKey, onClick)
       Panel:UpdateTrayText()
     end
     if not selfBtn.pbkIsActive and type(selfBtn.SetBackdropBorderColor) == "function" then
-      selfBtn:SetBackdropBorderColor(0.48, 0.38, 0.22, 0.95)
+      selfBtn:SetBackdropBorderColor(unpack(COLOR.rowBd))
     end
     if GameTooltip then GameTooltip:Hide() end
   end)
@@ -932,8 +951,11 @@ function Panel:BuildItemMenu(host)
   pop:EnableMouse(true)
   if type(pop.SetBackdrop) == "function" then
     pop:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
-    pop:SetBackdropColor(0.09, 0.07, 0.05, 0.98)
-    pop:SetBackdropBorderColor(0.86, 0.68, 0.28, 1)
+    pop:SetBackdropColor(unpack(COLOR.popBg))
+    pop:SetBackdropBorderColor(unpack(COLOR.popBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(pop, "popBg", "popBd")
+    end
   end
   pop:SetScript("OnHide", function() catcher:Hide() end)
   pop:Hide()
@@ -964,6 +986,9 @@ function Panel:BuildItemMenu(host)
       b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
       b:SetBackdropColor(unpack(COLOR.rowBg))
       b:SetBackdropBorderColor(unpack(COLOR.rowBd))
+      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+        ns.Compat.RegisterThemedBackdrop(b, "rowBg", "rowBd", { bgField = "pbkBaseBg", bdField = "pbkBaseBd" })
+      end
     end
     b.label = setShadow(ns.Fonts:String(b, "OVERLAY", "HighlightSmall"))
     b.label:SetPoint("LEFT", 8, 0)
@@ -1363,6 +1388,7 @@ local function buildVaultHero(heroPane, topBar)
     h.rule:SetPoint("BOTTOMLEFT", 0, 0)
     h.rule:SetPoint("BOTTOMRIGHT", 0, 0)
     h.rule:SetColorTexture(unpack(COLOR.inkRule))
+    if ns.Compat and ns.Compat.RegisterThemedRule then ns.Compat.RegisterThemedRule(h.rule) end
     h:Hide()
     ui.groupHeaders[i] = h
   end
@@ -1389,6 +1415,9 @@ local function buildVaultHero(heroPane, topBar)
       b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
       b:SetBackdropColor(unpack(COLOR.rowBg))
       b:SetBackdropBorderColor(unpack(COLOR.rowBd))
+      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+        ns.Compat.RegisterThemedBackdrop(b, "rowBg", "rowBd", { bgField = "pbkBaseBg", bdField = "pbkBaseBd" })
+      end
     end
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetSize(22, 22)
@@ -1435,6 +1464,9 @@ local function buildVaultHero(heroPane, topBar)
     ins:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     ins:SetBackdropColor(unpack(COLOR.insetBg))
     ins:SetBackdropBorderColor(unpack(COLOR.insetBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(ins, "insetBg", "insetBd")
+    end
   end
   ins.slot = makeSlotFrame(ins, 34)
   ins.slot:SetPoint("LEFT", 6, 0)
@@ -1658,8 +1690,11 @@ local function buildDepositPanes(leftPane, rightPane)
   banner:SetHeight(56)
   if type(banner.SetBackdrop) == "function" then
     banner:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    banner:SetBackdropColor(0.12, 0.09, 0.06, 0.96)
-    banner:SetBackdropBorderColor(0.46, 0.36, 0.20, 1)
+    banner:SetBackdropColor(unpack(COLOR.insetBg))
+    banner:SetBackdropBorderColor(unpack(COLOR.insetBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(banner, "insetBg", "insetBd")
+    end
   end
   banner.head = setShadow(ns.Fonts:String(banner, "OVERLAY", "HighlightSmall"))
   banner.head:SetPoint("TOPLEFT", 7, -5)
@@ -1880,6 +1915,19 @@ local function buildWithdrawPanes(leftPane, rightPane)
     banner:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     banner:SetBackdropColor(0.10, 0.14, 0.09, 0.96)
     banner:SetBackdropBorderColor(0.32, 0.62, 0.36, 1)
+    if ns.Compat and ns.Compat.RegisterThemedCallback then
+      ns.Compat.RegisterThemedCallback(function(_, ua)
+        if type(banner.SetBackdropColor) == "function" then
+          if ns.Compat.IsDarkTheme() then
+            local c = COLOR.insetBg
+            banner:SetBackdropColor(c[1] * 0.75, math.min(1, c[2] * 1.25 + 0.05), c[3] * 0.75, math.max(0.22, c[4] or 0.9))
+          else
+            banner:SetBackdropColor(0.10, 0.14, 0.09, math.max(0.24, 0.96 * ua))
+          end
+          banner:SetBackdropBorderColor(0.32, 0.62, 0.36, 1)
+        end
+      end)
+    end
   end
   banner.head = setShadow(ns.Fonts:String(banner, "OVERLAY", "HighlightSmall"))
   banner.head:SetPoint("TOPLEFT", 7, -5)
@@ -2315,9 +2363,9 @@ function Panel:ComputeStableSize(fullCapacity, groupedH)
 
   local totalW = slotSz * cols + gap * (cols - 1)
   local innerW = math.max(584, totalW + 8)
-  local innerH = math.max(350, topOffset + estH + footerReserve)
+  local innerH = math.max(388, topOffset + estH + footerReserve)
   local winW = innerW + 36 -- min 620 px, constant across ALL 5 tabs & ALL filters!
-  local winH = innerH + 124 -- min 474 px, constant across ALL 5 tabs & ALL filters!
+  local winH = innerH + 124 -- min 512 px, constant across ALL 5 tabs & ALL filters!
   return winW, winH, cols, slotSz
 end
 
@@ -2369,7 +2417,7 @@ function Panel:LayoutPanes(slotCount, groups)
     self.stableCols = c
     self.stableSlotSz = sz
   elseif isUnfilteredAll and measuredGroupH then
-    local needH = math.max(474, topOffset + measuredGroupH + footerReserve + 124)
+    local needH = math.max(512, topOffset + measuredGroupH + footerReserve + 124)
     if needH > self.stableWinH then self.stableWinH = needH end
     self.stableCols = cols
     self.stableSlotSz = slotSz
@@ -2625,6 +2673,7 @@ end
 
 function Panel:Create()
   if self.frame then return self.frame end
+  if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
 
   local okTpl, f = pcall(CreateFrame, "Frame", "PadBankPanel", UIParent, "ButtonFrameTemplate")
   local nativeChrome = okTpl and type(f) == "table"
@@ -2673,6 +2722,7 @@ function Panel:Create()
   end)
   f:Hide()
   self.frame = f
+  if ns.Compat and ns.Compat.RegisterThemedWindow then ns.Compat.RegisterThemedWindow(f) end
 
   local okGlow, glow = pcall(CreateFrame, "Frame", nil, f, "BackdropTemplate")
   if not okGlow or type(glow) ~= "table" then glow = CreateFrame("Frame", nil, f) end
@@ -2696,6 +2746,9 @@ function Panel:Create()
     topBar:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     topBar:SetBackdropColor(unpack(COLOR.barBg))
     topBar:SetBackdropBorderColor(unpack(COLOR.barBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(topBar, "barBg", "barBd")
+    end
   end
   self.topBar = topBar
 
@@ -2759,6 +2812,9 @@ function Panel:Create()
     tray:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     tray:SetBackdropColor(unpack(COLOR.barBg))
     tray:SetBackdropBorderColor(unpack(COLOR.barBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(tray, "barBg", "barBd")
+    end
   end
   self.tray = tray
 
@@ -2802,7 +2858,14 @@ function Panel:Create()
   bar:SetValue(0)
   bar.bg = bar:CreateTexture(nil, "BACKGROUND")
   bar.bg:SetAllPoints()
-  bar.bg:SetColorTexture(0.05, 0.04, 0.03, 0.95)
+  bar.bg:SetColorTexture(unpack(COLOR.pillBg))
+  if ns.Compat and ns.Compat.RegisterThemedCallback then
+    ns.Compat.RegisterThemedCallback(function()
+      if type(bar.bg.SetColorTexture) == "function" then
+        bar.bg:SetColorTexture(unpack(COLOR.pillBg))
+      end
+    end)
+  end
   bar.text = setShadow(ns.Fonts:String(bar, "OVERLAY", "HighlightSmall"))
   bar.text:SetPoint("CENTER", 0, 0)
   bar:Hide()
@@ -2838,8 +2901,11 @@ function Panel:Create()
       tile = true, tileSize = 16, edgeSize = 12,
       insets = { left = 3, right = 3, top = 3, bottom = 3 },
     })
-    prompt:SetBackdropColor(0.06, 0.05, 0.04, 0.94)
-    prompt:SetBackdropBorderColor(0.45, 0.36, 0.22, 0.96)
+    prompt:SetBackdropColor(unpack(COLOR.barBg))
+    prompt:SetBackdropBorderColor(unpack(COLOR.barBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(prompt, "barBg", "barBd")
+    end
   end
   prompt.text = setShadow(ns.Fonts:String(prompt, "OVERLAY", "Highlight"))
   prompt.text:SetPoint("CENTER", 0, 0)
@@ -3204,22 +3270,6 @@ function Panel:ApplySettings()
   local scale = math.max(0.75, math.min(1.35, (tonumber(ns.db.panelScale) or 100) / 100))
   f:SetScale(scale)
   if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
-  if ns.Compat and ns.Compat.ApplyWindowTheme then ns.Compat.ApplyWindowTheme(self.frame) end
-  for _, chrome in ipairs({ self.topBar, self.tray, self.itemMenu }) do
-    if type(chrome) == "table" and type(chrome.SetBackdropColor) == "function" then
-      chrome:SetBackdropColor(unpack(COLOR.barBg))
-      chrome:SetBackdropBorderColor(unpack(COLOR.barBd))
-    end
-  end
-  local ins = self.vaultUI and self.vaultUI.inspector
-  if type(ins) == "table" and type(ins.SetBackdropColor) == "function" then
-    ins:SetBackdropColor(unpack(COLOR.insetBg))
-    ins:SetBackdropBorderColor(unpack(COLOR.insetBd))
-  end
-  local alpha = math.max(0.15, math.min(1.0, (tonumber(ns.db.panelAlpha) or 94) / 100))
-  if self.heroOuter and self.heroOuter.parchment then self.heroOuter.parchment:SetAlpha(alpha) end
-  if self.leftOuter and self.leftOuter.parchment then self.leftOuter.parchment:SetAlpha(alpha) end
-  if self.rightOuter and self.rightOuter.parchment then self.rightOuter.parchment:SetAlpha(alpha) end
   if ns.bankOpen and not self.showingBlizzard then
     self:SuppressBlizzardBank(ns.db.enabled and ns.db.replaceBlizzard ~= false)
   end
@@ -3638,6 +3688,12 @@ function Panel:Refresh()
     ui.utilWithdraw.pbkTip = ns.L("actWithdrawCat", withdrawLabel) .. " — " .. ns.L("actWithdrawCatTip", withdrawLabel)
 
     ui.utilSort.label:SetText(icoSort)
+    ui.utilSort.pbkBaseBg = COLOR.rowBg
+    ui.utilSort.pbkBaseBd = COLOR.rowBd
+    if type(ui.utilSort.SetBackdropColor) == "function" then
+      ui.utilSort:SetBackdropColor(unpack(ui.utilSort.pbkBaseBg))
+      ui.utilSort:SetBackdropBorderColor(unpack(ui.utilSort.pbkBaseBd))
+    end
     ui.utilSort.pbkTip = ns.L("actSortBankTip")
 
     local groupedOn = (ns.db and ns.db.groupByCategory == true)
@@ -3710,8 +3766,9 @@ function Panel:Refresh()
         s.count:SetText("")
         s.ilvl:SetText("")
         if type(s.SetBackdropColor) == "function" then
-          s:SetBackdropColor(0.08, 0.06, 0.04, 0.18)
-          s:SetBackdropBorderColor(0.24, 0.18, 0.10, 0.28)
+          local eb, ed = COLOR.emptyBg, COLOR.emptyBd
+          s:SetBackdropColor(eb[1], eb[2], eb[3], (eb[4] or 0.55) * 0.35)
+          s:SetBackdropBorderColor(ed[1], ed[2], ed[3], (ed[4] or 0.65) * 0.45)
         end
         s:SetAlpha(0.35)
       end

@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.1.12"
+ns.VERSION = "0.1.13"
 
 local DEFAULTS = {
   enabled = true,
@@ -30,7 +30,7 @@ local DEFAULTS = {
   theme = "classic",           -- "classic" | "modern" | "transparent" | "midnight"
   bankCols = 14,               -- 10..18 columns in dynamic vault grid
   slotSize = 36,               -- 30..46 px slot size
-  panelAlpha = 94,             -- 50..100 (%)
+  panelAlpha = 94,             -- 15..100 (%)
 
   -- Persistent state (preserved on ResetDefaults)
   window = nil,
@@ -307,7 +307,7 @@ function ns.Set(key, value)
     ns.UpdateInputHints()
   elseif key == "fontScale" then
     if ns.Fonts and ns.Fonts.Update then ns.Fonts:Update() end
-  elseif key == "theme" then
+  elseif key == "theme" or key == "panelAlpha" then
     if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
   elseif key == "enabled" then
     if not value then
@@ -335,6 +335,8 @@ function ns.ResetDefaults()
   ns.db.banks = keepBanks
   ns.db.warband = keepWarband
   ns.UpdateLanguage()
+  if ns.Fonts and ns.Fonts.Update then ns.Fonts:Update() end
+  if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
   if ns.Settings and ns.Settings.Relocalize then ns.Settings:Relocalize() end
   if ns.Panel and ns.Panel.Relocalize then ns.Panel:Relocalize() end
   if ns.Panel and ns.Panel.ApplySettings then ns.Panel:ApplySettings() end
@@ -395,6 +397,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
     if arg1 ~= ADDON then return end
     ensureDB()
     ns.UpdateLanguage()
+    if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
     if ns.Settings and ns.Settings.RegisterOptionsLauncher then
       ns.Settings:RegisterOptionsLauncher()
     end
@@ -405,6 +408,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
     ensureDB()
     if ns.Compat and ns.Compat.InitInputMode then ns.Compat.InitInputMode() end
     ns.UpdateLanguage()
+    if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
     return
   end
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.13
+
+- **Themes & Transparent Chrome Rework**:
+  - Replaced recursive NineSlice BFS with direct per-window chrome snapshotting so `Transparent` hides `Bg`, `TopTileStreaks`, `TitleBg`, and explicit center fills while preserving and tinting the 8 outer window border slices (restoring Classic parchment/grain/vignettes cleanly at the chosen opacity).
+  - Updated `InsetFrameTemplate` panes to hide legacy template borders in non-classic themes and draw crisp 1px pixel-aligned borders with scaled translucent fills.
+  - Added dark/transparent drop-shadowed cream ink in `Fonts.lua`, registered all previously hardcoded brown bars/inputs/popups/banners/rules/slots (`itemMenu` stays opaque `popBg`, `utilSort` repaints on refresh, dim slots and Withdraw banner follow the active theme/opacity), and applied theme/opacity updates on startup, `ns.Set`, `ResetDefaults`, and standalone Settings creation.
+- **Real Panel Opacity Slider & Settings Spacing**:
+  - Replaced the stepper for **Panel opacity** with a real draggable, clickable, scroll-wheel, and gamepad-steppable `Slider` (15–100%, step 5%), widened the **Theme** value pill (`100px`), bumped window height to `512px` (`RIGHT_PANE_W = 286px`), and adjusted row pitches/control sizes for crisp, non-overlapping spacing.
+
 ## 0.1.12
 
 - **Transparent Theme: More Robust NineSlice Handling**:
