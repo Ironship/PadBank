@@ -27,6 +27,7 @@ local COLOR = {
   ink     = { 0.14, 0.08, 0.02, 1.00 },
   inkRule = { 0.24, 0.15, 0.05, 0.60 },
 }
+Settings.COLOR = COLOR
 
 local SORT_MODES = { "category", "quality", "native" }
 
@@ -138,6 +139,10 @@ local function makeToggleRow(parent, height, isHighlight, labelKey, getVal, setV
   row.chk = chk
 
   row.pbkRefresh = function()
+    if type(row.SetBackdropColor) == "function" then
+      row:SetBackdropColor(unpack(row.pbkBaseBg))
+      row:SetBackdropBorderColor(unpack(row.pbkBaseBd))
+    end
     row.label:SetText(ns.L(labelKey))
     if type(chk.SetChecked) == "function" then
       chk:SetChecked(getVal() == true)
@@ -214,6 +219,10 @@ local function makeStepperRow(parent, height, labelKey, stepFn, formatFn, canSte
     ns.Compat.PlaySound("click")
   end
   row.pbkRefresh = function()
+    if type(row.SetBackdropColor) == "function" then
+      row:SetBackdropColor(unpack(row.pbkBaseBg))
+      row:SetBackdropBorderColor(unpack(row.pbkBaseBd))
+    end
     row.label:SetText(ns.L(labelKey))
     pill.text:SetText(tostring(formatFn()))
     if type(canStepFn) == "function" then
@@ -334,6 +343,16 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       step = function(d) ns.Set("fontScale", math.max(75, math.min(150, (ns.db.fontScale or 100) + d * 5))) end,
       canStep = function(d) local v = (ns.db and ns.db.fontScale) or 100; return d < 0 and v > 75 or v < 150 end,
       fmt  = function() return tostring(ns.db and ns.db.fontScale or 100) .. "%" end },
+    { kind = "step", key = "setTheme",
+      step = function(d)
+        local order = (ns.Compat and ns.Compat.THEME_ORDER) or { "classic", "modern", "transparent", "midnight" }
+        local cur = (ns.db and ns.db.theme) or "classic"
+        local idx = 1
+        for i, name in ipairs(order) do if name == cur then idx = i break end end
+        idx = ((idx - 1 + d) % #order) + 1
+        ns.Set("theme", order[idx])
+      end,
+      fmt  = function() return ns.L("theme_" .. ((ns.db and ns.db.theme) or "classic")) end },
     { kind = "step", key = "setBankCols",
       step = function(d) ns.Set("bankCols", math.max(10, math.min(18, (ns.db.bankCols or 14) + d))) end,
       canStep = function(d) local v = (ns.db and ns.db.bankCols) or 14; return d < 0 and v > 10 or v < 18 end,

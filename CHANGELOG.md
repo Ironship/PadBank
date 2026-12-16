@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.8
+
+- **Visual Themes (Settings → Theme)**:
+  - Added four live-switchable themes shared across the Pad suite: **Classic** (parchment, default), **Modern** (flat dark slate), **Transparent** (semi-transparent dark glass), and **Midnight** (deep navy/violet). Switching repaints panes, rows, slots, bars and section ink instantly — no `/reload` needed.
+
 ## 0.1.7
 
 - **Bind Items to the Action Bar**:

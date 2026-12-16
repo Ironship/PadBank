@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.1.7"
+ns.VERSION = "0.1.8"
 
 local DEFAULTS = {
   enabled = true,
@@ -27,6 +27,7 @@ local DEFAULTS = {
   alwaysShowHints = false,
   panelScale = 100,            -- 75..135 (%)
   fontScale = 100,             -- 75..150 (%) text-only size, independent of panelScale
+  theme = "classic",           -- "classic" | "modern" | "transparent" | "midnight"
   bankCols = 14,               -- 10..18 columns in dynamic vault grid
   slotSize = 36,               -- 30..46 px slot size
   panelAlpha = 94,             -- 50..100 (%)
@@ -306,6 +307,8 @@ function ns.Set(key, value)
     ns.UpdateInputHints()
   elseif key == "fontScale" then
     if ns.Fonts and ns.Fonts.Update then ns.Fonts:Update() end
+  elseif key == "theme" then
+    if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
   elseif key == "enabled" then
     if not value then
       if ns.Engine and ns.Engine.Stop then ns.Engine:Stop(false) end
