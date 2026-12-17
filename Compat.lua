@@ -1732,31 +1732,79 @@ function Compat.CloseBank()
 end
 
 -- Universal bag open/close/toggle (PadBag first, then Baganator, Blizzard, etc.)
+local cachedAddonBagFrames
+local function findAddonBagFrames()
+  if cachedAddonBagFrames and #cachedAddonBagFrames > 0 then return cachedAddonBagFrames end
+  local list = {}
+  for _, name in ipairs({
+    "ElvUI_ContainerFrame",
+    "BagnonInventory1",
+    "CombuctorFrameinventory",
+    "BetterBagsBagBackpack",
+  }) do
+    if type(_G[name]) == "table" then
+      list[#list + 1] = _G[name]
+    end
+  end
+  if type(_G.Baganator) == "table" then
+    for k, v in pairs(_G) do
+      if type(k) == "string" and k:match("^Baganator_.*BackpackViewFrame") and type(v) == "table" then
+        list[#list + 1] = v
+      end
+    end
+  end
+  if #list > 0 then cachedAddonBagFrames = list end
+  return list
+end
+
 local function isFrameVisible(f)
   return type(f) == "table" and ((f.IsVisible and f:IsVisible()) or (not f.IsVisible and f.IsShown and f:IsShown())) == true
 end
 
+local function isPadBagActive()
+  local api = _G.PadBagAPI
+  if type(api) ~= "table" then return false end
+  if type(api.IsReplacing) == "function" then
+    local ok, active = pcall(api.IsReplacing)
+    return ok and active == true
+  end
+  if type(api.IsEnabled) == "function" then
+    local ok, enabled = pcall(api.IsEnabled)
+    return ok and enabled == true
+  end
+  return type(api.Open) == "function"
+end
+
 function Compat.IsAnyBagOpen()
-  if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.IsShown) == "function" then
-    if _G.PadBagAPI.IsShown() then return true end
+  if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.IsShown) == "function" and _G.PadBagAPI.IsShown() then
+    return true
+  end
+  if isPadBagActive() then
+    return false
   end
   if type(_G.Baganator) == "table" then
-    for k, v in pairs(_G) do
-      if type(k) == "string" and k:match("^Baganator_.*BackpackViewFrame") and isFrameVisible(v) then
-        return true
-      end
+    for _, f in ipairs(findAddonBagFrames()) do
+      if isFrameVisible(f) then return true end
     end
     return false
   end
-  if isFrameVisible(_G.ContainerFrameCombinedBags) or isFrameVisible(_G.ContainerFrame1) then
+  if isFrameVisible(_G.ContainerFrameCombinedBags) then
     return true
+  end
+  for i = 1, 6 do
+    if isFrameVisible(_G["ContainerFrame" .. i]) then
+      return true
+    end
+  end
+  for _, f in ipairs(findAddonBagFrames()) do
+    if isFrameVisible(f) then return true end
   end
   return false
 end
 
 function Compat.OpenBags()
   if Compat.InCombat() or Compat.IsAnyBagOpen() then return false end
-  if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.Open) == "function" then
+  if isPadBagActive() and type(_G.PadBagAPI.Open) == "function" then
     pcall(_G.PadBagAPI.Open, true)
     return Compat.IsAnyBagOpen()
   end
@@ -1779,7 +1827,8 @@ end
 
 function Compat.CloseBags()
   if Compat.InCombat() or not Compat.IsAnyBagOpen() then return end
-  if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.Close) == "function" and _G.PadBagAPI.IsShown() then
+  if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.IsShown) == "function" and _G.PadBagAPI.IsShown()
+      and type(_G.PadBagAPI.Close) == "function" then
     pcall(_G.PadBagAPI.Close)
     return
   end
@@ -1794,7 +1843,9 @@ end
 
 function Compat.ToggleBags()
   if Compat.InCombat() then return end
-  if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.Toggle) == "function" then
+  if (type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.IsShown) == "function" and _G.PadBagAPI.IsShown()
+      and type(_G.PadBagAPI.Toggle) == "function")
+      or (isPadBagActive() and type(_G.PadBagAPI.Toggle) == "function") then
     pcall(_G.PadBagAPI.Toggle)
   elseif Compat.IsGamepadMode() then
     return

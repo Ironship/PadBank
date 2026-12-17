@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.15
+
+- **Buttons, Bag Sync, Tooltips & Settings Audit Fixes**:
+  - Updated `Compat.IsAnyBagOpen` / `OpenBags` / `CloseBags` / `ToggleBags` to respect `PadBagAPI.IsReplacing()` / `IsEnabled()`, check `ContainerFrame1..6` and cached addon bag frames (instead of scanning `_G` every 0.2s), and fall through cleanly when PadBag is disabled or in Blizzard UI mode.
+  - Fixed Classic main bank (`BANK_CONTAINER = -1`) and Reagent Bank (`-3`) item tooltips in Vault and Withdraw tabs via `BankButtonIDToInvSlotID` / `ReagentBankButtonIDToInvSlotID` with hyperlink fallback.
+  - Added Prev/Next pagination + MouseWheel to the Alts character list, passed active `filterTabIdx` to Vault Quick Withdraw, chained `autoDepositReagents` after `autoDepositMatching` when both are enabled, and flushed the final bank snapshot before closing the bank (`CloseBank` / `OnBankClosed`).
+  - Fixed `HandleBuySlot` and `HandleWarbandGold` tray status updates, 4s arm expiry clearing, and balance validation; added `pendingMove` tracking and item-scoped skip keys to `sort_bank` (plus `printSummary` on native sort); stopped clipping the embedded Settings Reset warning and Vault Withdraw count on `UpdateInputHints()`; aligned `transferInterval` floor to `0.06s` and `panelAlpha` default to `95`; themed Deposit/Withdraw/AltView slot backdrops and relocalized the AltView search placeholder; exposed `PadBankAPI.GetAutoOpenBags` / `SetAutoOpenBags` for two-way sync with PadBag.
+
 ## 0.1.14
 
 - **Borderless Cutout Action Icons on Hover (Suite Parity with PadBag)**:

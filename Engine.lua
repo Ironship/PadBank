@@ -532,7 +532,16 @@ function Engine:Finish(reason, customSummary)
     ns.Compat.PlaySound((reason == "bankfull" or reason == "bagsfull") and "warn" or "done")
   end
 
+  local chainMode = self._chainNextMode
+  self._chainNextMode = nil
   if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
+  if chainMode and reason == "done" and ns.bankOpen and not ns.Compat.InCombat() then
+    ns.ScheduleOnce("pbk_chain_next", 0.15, function()
+      if ns.bankOpen and not Engine:IsRunning() then
+        Engine:StartBatch(chainMode)
+      end
+    end)
+  end
 end
 
 function Engine:Stop(notify)
@@ -545,6 +554,7 @@ function Engine:OnBankClosed()
   self.goldArmedUntil = 0
   self.goldArmedDelta = nil
   self.pendingMove = nil
+  self._chainNextMode = nil
   if self.running then self:Finish("silent") end
 end
 
@@ -630,9 +640,9 @@ function Engine:FindNextBankCombine()
         if maxStack > 1 and info.count < maxStack then
           local prev = partials[info.itemID]
           if prev then
-            local key = string.format("%d:%d>%d:%d", c.bagID, slot, prev.bag, prev.slot)
+            local key = string.format("%d:%d:%d>%d:%d", c.bagID, slot, info.itemID, prev.bag, prev.slot)
             if not self.skipped[key] then
-              return c.bagID, slot, prev.bag, prev.slot, key
+              return c.bagID, slot, prev.bag, prev.slot, key, info.itemID, info.count
             end
           else
             partials[info.itemID] = { bag = c.bagID, slot = slot }
@@ -692,9 +702,9 @@ function Engine:FindNextBankSortSwap()
         local s = slots[j]
         if not s.empty and not s.locked and not dst.locked
             and s.itemID == want.itemID and s.count == want.count and s.quality == want.quality then
-          local key = string.format("%d:%d<>%d:%d", s.bag, s.slot, dst.bag, dst.slot)
+          local key = string.format("%d:%d:%d<>%d:%d", s.bag, s.slot, s.itemID, dst.bag, dst.slot)
           if not self.skipped[key] then
-            return s.bag, s.slot, dst.bag, dst.slot, key
+            return s.bag, s.slot, dst.bag, dst.slot, key, s.itemID, s.count
           end
         end
       end
@@ -759,10 +769,10 @@ function Engine:Step()
   if self.mode == "sort_bank" then
     if type(ClearCursor) == "function" then pcall(ClearCursor) end
 
-    local sB, sS, dB, dS, pKey = self:FindNextBankCombine()
+    local sB, sS, dB, dS, pKey, pItemID, pCount = self:FindNextBankCombine()
     if sB then
       self.lastActionTime = now
-      self.skipped[pKey] = true
+      self.pendingMove = { bag = sB, slot = sS, itemID = pItemID, count = pCount, key = pKey, at = now }
       ns.Compat.PickupBagItem(sB, sS)
       ns.Compat.PickupBagItem(dB, dS)
       if type(ClearCursor) == "function" then pcall(ClearCursor) end
@@ -771,13 +781,13 @@ function Engine:Step()
       if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
       return
     end
-    local aB, aS, bB, bS, sKey = self:FindNextBankSortSwap()
+    local aB, aS, bB, bS, sKey, sItemID, sCount = self:FindNextBankSortSwap()
     if not aB then
       self:Finish("done")
       return
     end
     self.lastActionTime = now
-    self.skipped[sKey] = true
+    self.pendingMove = { bag = aB, slot = aS, itemID = sItemID, count = sCount, key = sKey, at = now }
     ns.Compat.PickupBagItem(aB, aS)
     ns.Compat.PickupBagItem(bB, bS)
     if type(ClearCursor) == "function" then pcall(ClearCursor) end
@@ -791,6 +801,7 @@ function Engine:Step()
   -- 3. Batch Withdraw modes (reagents, category, profession, or active Vault filter!)
   if isWithdrawMode(self.mode) then
     for _, c in ipairs(bankContainers) do
+      if (not self.filterTabIdx) or c.index == self.filterTabIdx then
       for slot = 1, (c.slots or 0) do
         local rec = self:BuildLiveRecord(c.bagID, slot, c)
         if not rec.empty and not rec.locked and matchesBatchWithdraw(rec, self.mode, self.profKey, self.filterCat, self.filterSearch) then
@@ -813,6 +824,7 @@ function Engine:Step()
             return
           end
         end
+      end
       end
     end
     self:Finish("done")
@@ -860,7 +872,7 @@ ticker:SetScript("OnUpdate", function()
   if Engine.running then Engine:Step() else ticker:Hide() end
 end)
 
-function Engine:StartBatch(mode, profKey, filterCat, filterSearch)
+function Engine:StartBatch(mode, profKey, filterCat, filterSearch, filterTabIdx)
   if not ns.bankOpen then
     ns.Print(ns.L("chatNeedBank"))
     return false
@@ -889,10 +901,12 @@ function Engine:StartBatch(mode, profKey, filterCat, filterSearch)
   local totalMatch = 0
   if isWithdrawMode(mode) then
     for _, c in ipairs(ns.Compat.GetBankContainers(self.vaultType)) do
-      for slot = 1, (c.slots or 0) do
-        local rec = self:BuildLiveRecord(c.bagID, slot, c)
-        if not rec.empty and matchesBatchWithdraw(rec, mode, profKey, filterCat, filterSearch) then
-          totalMatch = totalMatch + 1
+      if (not filterTabIdx) or c.index == filterTabIdx then
+        for slot = 1, (c.slots or 0) do
+          local rec = self:BuildLiveRecord(c.bagID, slot, c)
+          if not rec.empty and matchesBatchWithdraw(rec, mode, profKey, filterCat, filterSearch) then
+            totalMatch = totalMatch + 1
+          end
         end
       end
     end
@@ -924,6 +938,7 @@ function Engine:StartBatch(mode, profKey, filterCat, filterSearch)
   self.profKey = profKey
   self.filterCat = filterCat or "all"
   self.filterSearch = filterSearch or ""
+  self.filterTabIdx = filterTabIdx
   self.opsCount = 0
   self.stepsDone = 0
   self.stepsTotal = math.max(1, totalMatch)
@@ -954,6 +969,7 @@ function Engine:StartSort()
     ns.Compat.SortBankNative(self.vaultType)
     self.lastSummary = ns.L("statusBankSorted")
     self.statusText = self.lastSummary
+    if ns.db and ns.db.printSummary then ns.Print(self.lastSummary) end
     ns.Compat.PlaySound("done")
     if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
     return true
@@ -966,6 +982,8 @@ function Engine:StartSort()
   self.stepsDone = 0
   self.stepsTotal = math.max(8, (self.stats and self.stats.usedSlots) or 12)
   self.skipped = {}
+  self.failCounts = {}
+  self.pendingMove = nil
   self.lastActionTime = 0
   self.statusText = ns.L("statusSortingBank", 0)
   ticker:Show()
@@ -998,15 +1016,18 @@ function Engine:HandleBuySlot()
     ns.Compat.PurchaseNextBankSlot(self.vaultType)
     ns.Compat.PlaySound("coin")
     self.lastSummary = ns.L("statusBoughtSlot")
+    self.statusText = self.lastSummary
     if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
     return true
   end
   self.buyArmedUntil = now + 4.0
   ns.Compat.PlaySound("warn")
-  self.statusText = ns.L("statusConfirmBuy", ns.Compat.FormatMoney(info.cost))
+  local armMsg = ns.L("statusConfirmBuy", ns.Compat.FormatMoney(info.cost))
+  self.statusText = armMsg
   ns.ScheduleOnce("pbk_buy_confirm", 4.1, function()
     if Engine.buyArmedUntil > 0 and GetTime() >= Engine.buyArmedUntil then
       Engine.buyArmedUntil = 0
+      if Engine.statusText == armMsg then Engine.statusText = nil end
       if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
     end
   end)
@@ -1018,18 +1039,31 @@ function Engine:HandleWarbandGold(goldDelta)
   if not ns.bankOpen or not ns.Compat.HasWarbandBank() then return false end
   local copper = math.abs(goldDelta) * 10000
   local isDeposit = goldDelta > 0
+  local avail = isDeposit
+    and ((type(GetMoney) == "function" and GetMoney()) or 0)
+    or (ns.Compat.GetWarbandMoney() or 0)
+  if avail < copper then
+    self.goldArmedDelta = nil
+    self.goldArmedUntil = 0
+    ns.Compat.PlaySound("warn")
+    self.statusText = ns.L("statusNeedGold", ns.Compat.FormatMoney(copper))
+    if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
+    return false
+  end
   local now = GetTime()
 
   if self.goldArmedDelta == goldDelta and now < (self.goldArmedUntil or 0) then
     self.goldArmedDelta = nil
     self.goldArmedUntil = 0
-    if isDeposit then
-      ns.Compat.DepositWarbandMoney(copper)
-      self.lastSummary = ns.L("statusWbGoldDep", ns.Compat.FormatMoney(copper))
-    else
-      ns.Compat.WithdrawWarbandMoney(copper)
-      self.lastSummary = ns.L("statusWbGoldWith", ns.Compat.FormatMoney(copper))
+    local ok = isDeposit and ns.Compat.DepositWarbandMoney(copper) or ns.Compat.WithdrawWarbandMoney(copper)
+    if not ok then
+      ns.Compat.PlaySound("warn")
+      self.statusText = ns.L("statusNeedGold", ns.Compat.FormatMoney(copper))
+      if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
+      return false
     end
+    self.lastSummary = ns.L(isDeposit and "statusWbGoldDep" or "statusWbGoldWith", ns.Compat.FormatMoney(copper))
+    self.statusText = self.lastSummary
     ns.Compat.PlaySound("coin")
     if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
     return true
@@ -1038,11 +1072,13 @@ function Engine:HandleWarbandGold(goldDelta)
   self.goldArmedDelta = goldDelta
   self.goldArmedUntil = now + 4.0
   ns.Compat.PlaySound("warn")
-  self.statusText = ns.L(isDeposit and "statusConfirmWbDep" or "statusConfirmWbWith", ns.Compat.FormatMoney(copper))
+  local armMsg = ns.L(isDeposit and "statusConfirmWbDep" or "statusConfirmWbWith", ns.Compat.FormatMoney(copper))
+  self.statusText = armMsg
   ns.ScheduleOnce("pbk_wbgold_confirm", 4.1, function()
     if Engine.goldArmedDelta and GetTime() >= (Engine.goldArmedUntil or 0) then
       Engine.goldArmedDelta = nil
       Engine.goldArmedUntil = 0
+      if Engine.statusText == armMsg then Engine.statusText = nil end
       if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
     end
   end)

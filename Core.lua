@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.1.13"
+ns.VERSION = "0.1.15"
 
 local DEFAULTS = {
   enabled = true,
@@ -15,7 +15,7 @@ local DEFAULTS = {
   autoDepositMatching = false, -- auto-restack matching items into bank on open (off by default)
   autoDepositReagents = false, -- auto-deposit reagents/trade goods on open (off by default)
   keepFreeSlots = 0,           -- 0..16 bag slots reserved when withdrawing
-  transferInterval = 0.10,     -- 0.05..0.40s throttled batch interval
+  transferInterval = 0.10,     -- 0.06..0.40s throttled batch interval
   groupByCategory = false,     -- visually group & sort bank items by category in All view
   showEmptySlots = true,       -- show empty bank slots in All view
   showItemLevel = true,        -- show iLvl on armor/weapons
@@ -30,7 +30,7 @@ local DEFAULTS = {
   theme = "classic",           -- "classic" | "modern" | "transparent" | "midnight"
   bankCols = 14,               -- 10..18 columns in dynamic vault grid
   slotSize = 36,               -- 30..46 px slot size
-  panelAlpha = 94,             -- 15..100 (%)
+  panelAlpha = 95,             -- 15..100 (%)
 
   -- Persistent state (preserved on ResetDefaults)
   window = nil,
@@ -309,6 +309,12 @@ function ns.Set(key, value)
     if ns.Fonts and ns.Fonts.Update then ns.Fonts:Update() end
   elseif key == "theme" or key == "panelAlpha" then
     if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
+  elseif key == "autoOpenBags" then
+    if not ns._syncingCompanionAutoOpen and type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.SetAutoOpen) == "function" then
+      ns._syncingCompanionAutoOpen = true
+      pcall(_G.PadBagAPI.SetAutoOpen, "bank", value == true)
+      ns._syncingCompanionAutoOpen = nil
+    end
   elseif key == "enabled" then
     if not value then
       if ns.Engine and ns.Engine.Stop then ns.Engine:Stop(false) end
@@ -340,6 +346,13 @@ function ns.ResetDefaults()
   if ns.Settings and ns.Settings.Relocalize then ns.Settings:Relocalize() end
   if ns.Panel and ns.Panel.Relocalize then ns.Panel:Relocalize() end
   if ns.Panel and ns.Panel.ApplySettings then ns.Panel:ApplySettings() end
+  if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.ApplyPosition then
+    ns.Panel:ApplyPosition()
+  end
+  if ns.Settings and ns.Settings.window and ns.Settings.window:IsShown() then
+    ns.Settings.window:ClearAllPoints()
+    ns.Settings.window:SetPoint("CENTER")
+  end
   if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
   if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
   ns.UpdateInputHints()
@@ -433,7 +446,13 @@ events:SetScript("OnEvent", function(_, event, arg1)
       if ns.db.autoDepositMatching then
         ns.ScheduleOnce("pbk_automatch", 0.35, function()
           if ns.bankOpen and ns.db and ns.db.autoDepositMatching and not ns.Engine:IsRunning() then
-            ns.Engine:StartBatch("deposit_matching")
+            local chainReag = (ns.db.autoDepositReagents == true)
+            ns.Engine._chainNextMode = chainReag and "deposit_reagents" or nil
+            local started = ns.Engine:StartBatch("deposit_matching")
+            if not started and chainReag and ns.bankOpen and not ns.Engine:IsRunning() then
+              ns.Engine._chainNextMode = nil
+              ns.Engine:StartBatch("deposit_reagents")
+            end
           end
         end)
       elseif ns.db.autoDepositReagents then
@@ -633,6 +652,17 @@ _G.PadBankAPI = {
   IsEnabled = function()
     ensureDB()
     return ns.db and ns.db.enabled == true and ns.db.autoOpen ~= false
+  end,
+  GetAutoOpenBags = function()
+    ensureDB()
+    return ns.db and ns.db.autoOpenBags ~= false
+  end,
+  SetAutoOpenBags = function(on)
+    ensureDB()
+    if ns._syncingCompanionAutoOpen then return end
+    ns._syncingCompanionAutoOpen = true
+    ns.Set("autoOpenBags", on == true)
+    ns._syncingCompanionAutoOpen = nil
   end,
   IsLiveOpen = function()
     return ns.bankOpen == true

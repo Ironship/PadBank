@@ -715,6 +715,7 @@ end
 
 function Panel:CloseBank()
   if ns.bankOpen then
+    if ns.SaveLiveBankSnapshot then ns.SaveLiveBankSnapshot() end
     ns.Compat.CloseBank()
     self:OnBankClosed()
   else
@@ -1348,8 +1349,15 @@ local function createBankSlotButton(parent)
       GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
       if rec.offline or not ns.bankOpen then
         if rec.link then pcall(GameTooltip.SetHyperlink, GameTooltip, rec.link) end
+      elseif rec.bag == (BANK_CONTAINER or -1) and type(BankButtonIDToInvSlotID) == "function" then
+        local ok = pcall(GameTooltip.SetInventoryItem, GameTooltip, "player", BankButtonIDToInvSlotID(rec.slot))
+        if not ok and rec.link then pcall(GameTooltip.SetHyperlink, GameTooltip, rec.link) end
+      elseif rec.bag == (REAGENTBANK_CONTAINER or -3) and type(ReagentBankButtonIDToInvSlotID) == "function" then
+        local ok = pcall(GameTooltip.SetInventoryItem, GameTooltip, "player", ReagentBankButtonIDToInvSlotID(rec.slot))
+        if not ok and rec.link then pcall(GameTooltip.SetHyperlink, GameTooltip, rec.link) end
       else
-        pcall(GameTooltip.SetBagItem, GameTooltip, rec.bag, rec.slot)
+        local ok = pcall(GameTooltip.SetBagItem, GameTooltip, rec.bag, rec.slot)
+        if not ok and rec.link then pcall(GameTooltip.SetHyperlink, GameTooltip, rec.link) end
       end
       GameTooltip:Show()
     end
@@ -1402,7 +1410,7 @@ local function buildVaultHero(heroPane, topBar)
   end)
 
   ui.utilWithdraw = makeQuietToolBtn(barHost, 38, 24, function()
-    ns.Engine:StartBatch("withdraw_filtered", nil, Panel.filterCat, Panel.searchText)
+    ns.Engine:StartBatch("withdraw_filtered", nil, Panel.filterCat, Panel.searchText, Panel.filterTabIdx)
   end)
 
   ui.utilReag = makeQuietToolBtn(barHost, 38, 24, function()
@@ -1658,6 +1666,9 @@ local function buildDepositPanes(leftPane, rightPane)
       s:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
       s:SetBackdropColor(unpack(COLOR.slotBg))
       s:SetBackdropBorderColor(unpack(COLOR.slotBd))
+      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+        ns.Compat.RegisterThemedBackdrop(s, "slotBg", "slotBd", { onlyBg = true })
+      end
     end
     s.icon = s:CreateTexture(nil, "ARTWORK")
     s.icon:SetPoint("TOPLEFT", 2, -2)
@@ -1888,6 +1899,9 @@ local function buildWithdrawPanes(leftPane, rightPane)
       s:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
       s:SetBackdropColor(unpack(COLOR.slotBg))
       s:SetBackdropBorderColor(unpack(COLOR.slotBd))
+      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+        ns.Compat.RegisterThemedBackdrop(s, "slotBg", "slotBd", { onlyBg = true })
+      end
     end
     s.icon = s:CreateTexture(nil, "ARTWORK")
     s.icon:SetPoint("TOPLEFT", 2, -2)
@@ -1916,8 +1930,15 @@ local function buildWithdrawPanes(leftPane, rightPane)
         GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
         if rec.offline or not ns.bankOpen then
           if rec.link then pcall(GameTooltip.SetHyperlink, GameTooltip, rec.link) end
+        elseif rec.bag == (BANK_CONTAINER or -1) and type(BankButtonIDToInvSlotID) == "function" then
+          local ok = pcall(GameTooltip.SetInventoryItem, GameTooltip, "player", BankButtonIDToInvSlotID(rec.slot))
+          if not ok and rec.link then pcall(GameTooltip.SetHyperlink, GameTooltip, rec.link) end
+        elseif rec.bag == (REAGENTBANK_CONTAINER or -3) and type(ReagentBankButtonIDToInvSlotID) == "function" then
+          local ok = pcall(GameTooltip.SetInventoryItem, GameTooltip, "player", ReagentBankButtonIDToInvSlotID(rec.slot))
+          if not ok and rec.link then pcall(GameTooltip.SetHyperlink, GameTooltip, rec.link) end
         else
-          pcall(GameTooltip.SetBagItem, GameTooltip, rec.bag, rec.slot)
+          local ok = pcall(GameTooltip.SetBagItem, GameTooltip, rec.bag, rec.slot)
+          if not ok and rec.link then pcall(GameTooltip.SetHyperlink, GameTooltip, rec.link) end
         end
         GameTooltip:Show()
       end
@@ -2134,6 +2155,11 @@ local function buildAltsPanes(leftPane, rightPane)
 
   local listBox = CreateFrame("Frame", nil, leftPane)
   listBox:SetAllPoints(leftPane)
+  listBox:EnableMouseWheel(true)
+  listBox:SetScript("OnMouseWheel", function(_, delta)
+    Panel.altListPage = math.max(1, (Panel.altListPage or 1) + ((delta or 0) > 0 and -1 or 1))
+    Panel:Refresh()
+  end)
   ui.listBox = listBox
 
   listBox.head = makeSection(listBox, ns.L("secCachedBanks"))
@@ -2160,6 +2186,25 @@ local function buildAltsPanes(leftPane, rightPane)
     r:SetPoint("TOPRIGHT", listBox.head, "BOTTOMRIGHT", 0, -(4 + (i - 1) * 48))
     listBox.rows[i] = r
   end
+
+  local lpager = CreateFrame("Frame", nil, listBox)
+  lpager:SetHeight(24)
+  lpager:SetPoint("BOTTOMLEFT", 0, 0)
+  lpager:SetPoint("BOTTOMRIGHT", 0, 0)
+  lpager.prevBtn = makeWoWButton(lpager, 76, 22, ns.L("btnPrev"), function()
+    Panel.altListPage = math.max(1, (Panel.altListPage or 1) - 1)
+    Panel:Refresh()
+  end)
+  lpager.prevBtn:SetPoint("LEFT", 0, 0)
+  lpager.nextBtn = makeWoWButton(lpager, 76, 22, ns.L("btnNext"), function()
+    Panel.altListPage = (Panel.altListPage or 1) + 1
+    Panel:Refresh()
+  end)
+  lpager.nextBtn:SetPoint("RIGHT", 0, 0)
+  lpager.label = ns.Fonts:Ink(lpager, "OVERLAY", "NormalSmall")
+  lpager.label:SetPoint("CENTER", lpager, "CENTER", 0, 0)
+  lpager:Hide()
+  listBox.pager = lpager
 
   listBox.emptyText = ns.Fonts:Ink(listBox, "OVERLAY", "HighlightSmall")
   listBox.emptyText:SetPoint("TOPLEFT", listBox.head, "BOTTOMLEFT", 4, -14)
@@ -2197,6 +2242,7 @@ local function buildAltsPanes(leftPane, rightPane)
   vBox:SetHeight(22)
   vBox:SetPoint("TOPLEFT", altView.backBtn, "TOPRIGHT", 6, 0)
   vBox:SetPoint("TOPRIGHT", altView, "TOPRIGHT", 0, 0)
+  ui.altViewSearchBox = vBox
   ui.altViewEdit = vEdit
 
   local altFilterBar = CreateFrame("Frame", nil, altView)
@@ -2233,6 +2279,9 @@ local function buildAltsPanes(leftPane, rightPane)
       s:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
       s:SetBackdropColor(unpack(COLOR.slotBg))
       s:SetBackdropBorderColor(unpack(COLOR.slotBd))
+      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+        ns.Compat.RegisterThemedBackdrop(s, "slotBg", "slotBd", { onlyBg = true })
+      end
     end
     s.icon = s:CreateTexture(nil, "ARTWORK")
     s.icon:SetPoint("TOPLEFT", 2, -2)
@@ -3497,9 +3546,12 @@ function Panel:UpdateTrayText()
   local isSet = self.activeTab == "settings"
 
   self.tray.bar:SetShown(running)
+  local resetArmed = ns.Settings and ns.Settings.IsResetArmed and ns.Settings:IsResetArmed() or false
+  local hideStatsForReset = (not running) and isSet and resetArmed
+
   self.tray.stopBtn:SetShown(running)
-  if self.tray.statsLeft then self.tray.statsLeft:SetShown(not running) end
-  if self.tray.statsRight then self.tray.statsRight:SetShown(not running) end
+  if self.tray.statsLeft then self.tray.statsLeft:SetShown((not running) and (not hideStatsForReset)) end
+  if self.tray.statsRight then self.tray.statsRight:SetShown((not running) and (not hideStatsForReset)) end
   self.tray.status:SetShown(not running)
   self.tray.blizzBtn:SetShown((not running) and ns.bankOpen == true)
   self.tray.bagsBtn:SetShown(not running)
@@ -3520,7 +3572,7 @@ function Panel:UpdateTrayText()
     self.tray.statsRight:SetPoint("RIGHT", rightAnchor, "LEFT", -10, 0)
   end
   self.tray.status:ClearAllPoints()
-  if self.tray.statsLeft and self.tray.statsRight then
+  if (not hideStatsForReset) and self.tray.statsLeft and self.tray.statsRight then
     self.tray.status:SetPoint("LEFT", self.tray.statsLeft, "RIGHT", 10, 0)
     self.tray.status:SetPoint("RIGHT", self.tray.statsRight, "LEFT", -10, 0)
   else
@@ -3536,7 +3588,6 @@ function Panel:UpdateTrayText()
     return
   end
 
-  local resetArmed = ns.Settings and ns.Settings.IsResetArmed and ns.Settings:IsResetArmed() or false
   self.tray.resetBtn:SetText(resetArmed and ns.L("resetArmedBtn") or ns.L("btnReset"))
   self.tray.bagsBtn:SetText(ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_08", 15))
   self.tray.bagsBtn.pbkTip = ns.L("btnBags")
@@ -3600,7 +3651,7 @@ function Panel:UpdateInputHints()
   if self.activeTab == "vault" and self.vaultUI then
     local hasWarband = (ns.bankOpen and ns.Compat.HasWarbandBank()) or (not ns.bankOpen and type(ns.db and ns.db.warband) == "table")
     local buyInfo = ns.bankOpen and ns.Compat.GetNextBankPurchase(ns.Engine.vaultType) or nil
-    self:LayoutVaultToolbar(hasWarband, buyInfo ~= nil, 0)
+    self:LayoutVaultToolbar(hasWarband, buyInfo ~= nil and buyInfo.canBuy == true, self._lastWithdrawN or 0)
   end
   self:UpdateChrome()
   self:UpdateTrayText()
@@ -3736,7 +3787,15 @@ function Panel:Refresh()
     local withdrawN = 0
     local withdrawLabel = ns.L("withTrade")
     if self.filterCat == "all" and qText == "" then
-      withdrawN = (ns.Engine.bankCatCounts and ns.Engine.bankCatCounts.reagents) or 0
+      if self.filterTabIdx then
+        for _, r in ipairs(displayEntries) do
+          if not r.empty and (r.classID == 7 or r.isCraftingReagent) then
+            withdrawN = withdrawN + 1
+          end
+        end
+      else
+        withdrawN = (ns.Engine.bankCatCounts and ns.Engine.bankCatCounts.reagents) or 0
+      end
     else
       for _, r in ipairs(displayEntries) do
         if not r.empty then withdrawN = withdrawN + 1 end
@@ -3746,6 +3805,7 @@ function Panel:Refresh()
       end
       if qText ~= "" then withdrawLabel = qText end
     end
+    self._lastWithdrawN = withdrawN
     self:LayoutPanes(displayCount, groups)
     local buyInfo = ns.bankOpen and ns.Compat.GetNextBankPurchase(ns.Engine.vaultType) or nil
     local showBuy = (buyInfo ~= nil and buyInfo.canBuy == true)
@@ -4149,6 +4209,9 @@ function Panel:Refresh()
       layoutFilterChecks(rp.filterBar, rp.filterChecks, ALTS_RIGHT_W - 14)
     end
 
+    if ui.altViewSearchBox and ui.altViewSearchBox.placeholder then
+      ui.altViewSearchBox.placeholder:SetText(ns.L("searchPlaceholder"))
+    end
     if not viewingAlt then
       ui.listBox.head.label:SetText(ns.L("secCachedBanks"))
       local banks, totalGold = ns.GetRealmBanks()
@@ -4178,9 +4241,12 @@ function Panel:Refresh()
       end
       for _, b in ipairs(banks) do display[#display + 1] = b end
 
+      local maxLP = math.max(1, math.ceil(#display / ALTS_PER_PAGE))
+      self.altListPage = math.max(1, math.min(maxLP, self.altListPage or 1))
+      local lStart = (self.altListPage - 1) * ALTS_PER_PAGE
       for i = 1, ALTS_PER_PAGE do
         local r = ui.listBox.rows[i]
-        local b = display[i]
+        local b = display[lStart + i]
         if b then
           r.pbkAltData = b
           r.slot.icon:SetTexture(b.icon or "Interface\\Icons\\INV_Box_01")
@@ -4205,6 +4271,15 @@ function Panel:Refresh()
           r.pbkAltData = nil
           r:Hide()
         end
+      end
+      local lp = ui.listBox.pager
+      if lp then
+        lp:SetShown(maxLP > 1)
+        lp.prevBtn:SetText(ns.L("btnPrev"))
+        lp.nextBtn:SetText(ns.L("btnNext"))
+        lp.prevBtn:SetEnabled(self.altListPage > 1)
+        lp.nextBtn:SetEnabled(self.altListPage < maxLP)
+        lp.label:SetText(string.format("%d / %d", self.altListPage, maxLP))
       end
       ui.listBox.emptyText:SetText(ns.L("altsEmpty"))
       ui.listBox.emptyText:SetShown(#display == 0)
@@ -4444,7 +4519,11 @@ function Panel:ShowOffline()
 end
 
 function Panel:OnBankClosed()
+  if ns.bankOpen and ns.SaveLiveBankSnapshot then
+    ns.SaveLiveBankSnapshot()
+  end
   ns.bankOpen = false
+  if ns.Engine and ns.Engine.OnBankClosed then ns.Engine:OnBankClosed() end
   self.showingBlizzard = false
   showReturnButton(false)
   if self.bagFocus then self:SetBagFocus(false) end

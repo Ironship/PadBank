@@ -442,9 +442,9 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     { kind = "step", key = "setTransferSpeed",
       step = function(d)
         local v = math.floor(((ns.db.transferInterval or 0.10) + d * 0.02) * 100 + 0.5) / 100
-        ns.Set("transferInterval", math.max(0.05, math.min(0.40, v)))
+        ns.Set("transferInterval", math.max(0.06, math.min(0.40, v)))
       end,
-      canStep = function(d) local v = (ns.db and ns.db.transferInterval) or 0.10; return d < 0 and v > 0.055 or v < 0.395 end,
+      canStep = function(d) local v = (ns.db and ns.db.transferInterval) or 0.10; return d < 0 and v > 0.065 or v < 0.395 end,
       fmt  = function() return string.format("%.2fs", ns.db and ns.db.transferInterval or 0.10) end },
     { kind = "toggle", key = "setGroupByCategory",
       get = function() return ns.db and ns.db.groupByCategory == true end,
