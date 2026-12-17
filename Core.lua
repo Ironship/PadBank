@@ -2,7 +2,9 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.1.15"
+ns.VERSION = (type(C_AddOns) == "table" and type(C_AddOns.GetAddOnMetadata) == "function" and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
+  or (type(GetAddOnMetadata) == "function" and GetAddOnMetadata(ADDON, "Version"))
+  or "0.1.16"
 
 local DEFAULTS = {
   enabled = true,

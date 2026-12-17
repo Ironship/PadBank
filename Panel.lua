@@ -405,7 +405,7 @@ local function makeSolidRow(parent, height, slotSize, iconPath, onClick)
 
   btn.pbkShowArrow = true
   btn:SetScript("OnEnter", function(self)
-    if type(self.SetBackdropColor) == "function" then
+    if not self.pbkDisabled and type(self.SetBackdropColor) == "function" then
       self:SetBackdropColor(unpack(COLOR.rowHov))
       self:SetBackdropBorderColor(1, 0.85, 0.30, 1)
     end
@@ -433,7 +433,10 @@ local function makeSolidRow(parent, height, slotSize, iconPath, onClick)
   btn:SetScript("OnMouseDown", function()
     if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
   end)
-  btn:SetScript("OnClick", onClick)
+  btn:SetScript("OnClick", function(selfBtn, mouseBtn)
+    if selfBtn.pbkDisabled then return end
+    if type(onClick) == "function" then onClick(selfBtn, mouseBtn) end
+  end)
   return btn
 end
 
@@ -459,7 +462,7 @@ local function makeQuietToolBtn(parent, width, height, onClick)
   btn.label:SetWordWrap(false)
   btn.label:SetTextColor(unpack(COLOR.cream))
   btn:SetScript("OnEnter", function(self)
-    if type(self.SetBackdropColor) == "function" then
+    if not self.pbkDisabled and type(self.SetBackdropColor) == "function" then
       self:SetBackdropColor(unpack(COLOR.rowHov))
       self:SetBackdropBorderColor(1, 0.85, 0.30, 1)
     end
@@ -487,7 +490,10 @@ local function makeQuietToolBtn(parent, width, height, onClick)
   btn:SetScript("OnMouseDown", function()
     if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
   end)
-  btn:SetScript("OnClick", onClick)
+  btn:SetScript("OnClick", function(selfBtn, mouseBtn)
+    if selfBtn.pbkDisabled then return end
+    if type(onClick) == "function" then onClick(selfBtn, mouseBtn) end
+  end)
   return btn
 end
 
@@ -1446,6 +1452,7 @@ local function buildVaultHero(heroPane, topBar)
     b.pbkCatKey = c.key
     b.pbkLabelKey = c.labelKey
     b:SetScript("OnClick", function(selfBtn)
+      if selfBtn.pbkDisabled then return end
       Panel.filterCat = selfBtn.pbkCatKey
       Panel.toolbarFocusIdx = i
       ns.Compat.PlaySound("click")
@@ -1460,7 +1467,7 @@ local function buildVaultHero(heroPane, topBar)
         GameTooltip:SetText(tip, 1, 0.85, 0.30)
         GameTooltip:Show()
       end
-      if type(selfBtn.SetBackdropBorderColor) == "function" and Panel.filterCat ~= selfBtn.pbkCatKey then
+      if not selfBtn.pbkDisabled and type(selfBtn.SetBackdropBorderColor) == "function" and Panel.filterCat ~= selfBtn.pbkCatKey then
         selfBtn:SetBackdropBorderColor(0.95, 0.80, 0.30, 1)
       end
     end)
@@ -3812,22 +3819,27 @@ function Panel:Refresh()
     self:LayoutVaultToolbar(hasWarband, showBuy, withdrawN)
     ui.searchBox.placeholder:SetText(ns.L("searchPlaceholder"))
 
+    local catCounts = (stats and stats.catCounts) or {}
     for _, b in ipairs(ui.catBtns) do
       local active = (self.filterCat == b.pbkCatKey)
+      local cnt = tonumber(catCounts[b.pbkCatKey]) or 0
+      local disabled = (cnt == 0) and (not active)
+      b.pbkDisabled = disabled
       if type(b.SetBackdropColor) == "function" then
         b:SetBackdropColor(unpack(active and COLOR.hotBg or COLOR.rowBg))
         b:SetBackdropBorderColor(unpack(active and COLOR.hotBd or COLOR.rowBd))
       end
       if b.icon then
-        b.icon:SetDesaturated(false)
-        b.icon:SetAlpha(active and 1.0 or 0.78)
+        b.icon:SetDesaturated(disabled)
+        b.icon:SetAlpha(disabled and 0.55 or (active and 1.0 or 0.82))
       end
       if b.activeBar then
         b.activeBar:SetShown(active)
       end
+      b:SetAlpha(disabled and 0.42 or 1.0)
     end
 
-    -- Compact Icon-First Utility Buttons (Match | Reag | WithdrawCat | Sort | Group | +Tab/+Slot | Warband)
+    -- Compact Icon-First Utility Buttons (Match | Reag | WithdrawCat | Sort | Group | +Tab/+Slot | Warband; greyed out when unavailable)
     local icoMatch = ns.Compat.IconMarkup("Interface\\Icons\\INV_Box_02", 14)
     local icoReag = ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_10_Blue", 14)
     local icoWith = ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_08", 14)
@@ -3836,62 +3848,59 @@ function Panel:Refresh()
     local icoBuy = ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Coin_02", 14)
     local icoWb = ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_GroupLooking", 15)
 
-    local matchN = stats.matchingInBags or 0
-    local matchHot = ns.bankOpen and matchN > 0
-    ui.utilMatch.label:SetText(matchN > 0 and (icoMatch .. " " .. tostring(matchN)) or icoMatch)
-    ui.utilMatch.pbkBaseBg = matchHot and COLOR.hotBg or COLOR.rowBg
-    ui.utilMatch.pbkBaseBd = matchHot and COLOR.hotBd or COLOR.rowBd
-    ui.utilMatch.label:SetTextColor(unpack(matchHot and COLOR.gold or (ns.bankOpen and COLOR.cream or COLOR.muted)))
-    if type(ui.utilMatch.SetBackdropColor) == "function" then
-      ui.utilMatch:SetBackdropColor(unpack(ui.utilMatch.pbkBaseBg))
-      ui.utilMatch:SetBackdropBorderColor(unpack(ui.utilMatch.pbkBaseBd))
+    local function applyToolState(btn, disabled, bg, bd, textColor)
+      btn.pbkDisabled = (disabled == true)
+      btn.pbkBaseBg = disabled and COLOR.rowBg or (bg or COLOR.rowBg)
+      btn.pbkBaseBd = disabled and COLOR.rowBd or (bd or COLOR.rowBd)
+      if btn.label then
+        btn.label:SetTextColor(unpack(disabled and { 0.52, 0.50, 0.46, 1 } or (textColor or COLOR.cream)))
+      end
+      if type(btn.SetBackdropColor) == "function" then
+        btn:SetBackdropColor(unpack(btn.pbkBaseBg))
+        btn:SetBackdropBorderColor(unpack(btn.pbkBaseBd))
+      end
+      btn:SetAlpha(disabled and 0.40 or 1.0)
     end
+
+    local inCombat = ns.Compat.InCombat()
+    local engBusy = ns.Engine:IsRunning()
+
+    local matchN = stats.matchingInBags or 0
+    local matchHot = ns.bankOpen and matchN > 0 and (not inCombat) and (not engBusy)
+    ui.utilMatch.label:SetText(matchN > 0 and (icoMatch .. " " .. tostring(matchN)) or icoMatch)
+    applyToolState(ui.utilMatch, not matchHot, COLOR.hotBg, COLOR.hotBd, COLOR.gold)
     ui.utilMatch.pbkTip = ns.L("actDepositMatchTip")
 
     local reagN = stats.reagentsInBags or 0
+    local reagHot = ns.bankOpen and reagN > 0 and (not inCombat) and (not engBusy)
     ui.utilReag.label:SetText(reagN > 0 and (icoReag .. " " .. tostring(reagN)) or icoReag)
-    ui.utilReag.label:SetTextColor(unpack((ns.bankOpen and reagN > 0) and COLOR.blue or (ns.bankOpen and COLOR.cream or COLOR.muted)))
+    applyToolState(ui.utilReag, not reagHot, COLOR.rowBg, COLOR.blue, COLOR.blue)
     ui.utilReag.pbkTip = ns.L("actDepositReagTip")
 
-    local withHot = ns.bankOpen and withdrawN > 0
+    local withHot = ns.bankOpen and withdrawN > 0 and (not inCombat) and (not engBusy)
     ui.utilWithdraw.label:SetText(withdrawN > 0 and (icoWith .. " " .. tostring(withdrawN)) or icoWith)
-    ui.utilWithdraw.pbkBaseBg = withHot and { 0.10, 0.24, 0.13, 0.96 } or COLOR.rowBg
-    ui.utilWithdraw.pbkBaseBd = withHot and COLOR.green or COLOR.rowBd
-    ui.utilWithdraw.label:SetTextColor(unpack(withHot and COLOR.green or (ns.bankOpen and COLOR.cream or COLOR.muted)))
-    if type(ui.utilWithdraw.SetBackdropColor) == "function" then
-      ui.utilWithdraw:SetBackdropColor(unpack(ui.utilWithdraw.pbkBaseBg))
-      ui.utilWithdraw:SetBackdropBorderColor(unpack(ui.utilWithdraw.pbkBaseBd))
-    end
+    applyToolState(ui.utilWithdraw, not withHot, { 0.10, 0.24, 0.13, 0.96 }, COLOR.green, COLOR.green)
     ui.utilWithdraw.pbkTip = ns.L("actWithdrawCat", withdrawLabel) .. " — " .. ns.L("actWithdrawCatTip", withdrawLabel)
 
+    local canSort = ns.bankOpen and (not inCombat) and (not engBusy) and ns.Engine:NeedsSort()
     ui.utilSort.label:SetText(icoSort)
-    ui.utilSort.pbkBaseBg = COLOR.rowBg
-    ui.utilSort.pbkBaseBd = COLOR.rowBd
-    if type(ui.utilSort.SetBackdropColor) == "function" then
-      ui.utilSort:SetBackdropColor(unpack(ui.utilSort.pbkBaseBg))
-      ui.utilSort:SetBackdropBorderColor(unpack(ui.utilSort.pbkBaseBd))
-    end
+    applyToolState(ui.utilSort, not canSort, COLOR.rowBg, COLOR.rowBd, COLOR.cream)
     ui.utilSort.pbkTip = ns.L("actSortBankTip")
 
     local groupedOn = (ns.db and ns.db.groupByCategory == true)
+    local groupDisabled = (self.filterCat ~= "all") or ((stats.usedSlots or 0) == 0)
     ui.utilGroup.label:SetText(icoGroup)
-    ui.utilGroup.pbkBaseBg = groupedOn and COLOR.hotBg or COLOR.rowBg
-    ui.utilGroup.pbkBaseBd = groupedOn and COLOR.hotBd or COLOR.rowBd
-    if type(ui.utilGroup.SetBackdropColor) == "function" then
-      ui.utilGroup:SetBackdropColor(unpack(ui.utilGroup.pbkBaseBg))
-      ui.utilGroup:SetBackdropBorderColor(unpack(ui.utilGroup.pbkBaseBd))
-    end
+    applyToolState(ui.utilGroup, groupDisabled, groupedOn and COLOR.hotBg or COLOR.rowBg, groupedOn and COLOR.hotBd or COLOR.rowBd, groupedOn and COLOR.gold or COLOR.cream)
     ui.utilGroup.pbkTip = ns.L("setGroupByCategory")
 
     if showBuy then
       local armed = ns.Engine:IsBuyArmed()
+      local canAfford = (type(GetMoney) ~= "function") or (GetMoney() >= (tonumber(buyInfo.cost) or 0))
       ui.utilBuy.label:SetText(armed and "|cffffd200!|r" or icoBuy)
-      ui.utilBuy.pbkBaseBg = armed and { 0.34, 0.10, 0.09, 0.98 } or COLOR.rowBg
-      ui.utilBuy.pbkBaseBd = armed and COLOR.red or COLOR.rowBd
-      if type(ui.utilBuy.SetBackdropColor) == "function" then
-        ui.utilBuy:SetBackdropColor(unpack(ui.utilBuy.pbkBaseBg))
-        ui.utilBuy:SetBackdropBorderColor(unpack(ui.utilBuy.pbkBaseBd))
-      end
+      applyToolState(ui.utilBuy, (not canAfford) and (not armed),
+        armed and { 0.34, 0.10, 0.09, 0.98 } or COLOR.rowBg,
+        armed and COLOR.red or COLOR.rowBd,
+        COLOR.gold)
       ui.utilBuy.pbkTip = ns.L("actBuyTip") .. " (" .. ns.Compat.FormatMoneyCompact(buyInfo.cost) .. ")"
     end
 
@@ -4049,8 +4058,9 @@ function Panel:Refresh()
       local ico = ns.Compat.IconMarkup(b.pbkIconPath, 16)
       b:SetText(cnt > 0 and (ico .. " " .. tostring(cnt)) or ico)
       b.pbkTip = ns.L(b.pbkLabelKey) .. (cnt > 0 and (" (" .. cnt .. ")") or "") .. " — " .. ns.L(b.pbkTipKey)
-      local disabled = (b.pbkMode == "deposit_soulbound" and isWarband) or (not ns.bankOpen)
+      local disabled = (b.pbkMode == "deposit_soulbound" and isWarband) or (not ns.bankOpen) or (cnt == 0)
       b:SetEnabled(not disabled)
+      b:SetAlpha(disabled and 0.45 or 1.0)
     end
 
     for _, tile in ipairs(dr.profTiles) do
@@ -4087,8 +4097,12 @@ function Panel:Refresh()
     dr.restackBtn.pbkTip = ns.L("actDepositMatchTip")
     dr.reagBtn:SetText(ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_10_Blue", 14) .. " " .. ns.L("btnReagShort"))
     dr.reagBtn.pbkTip = ns.L("actDepositReagTip")
-    dr.restackBtn:SetEnabled(ns.bankOpen == true)
-    dr.reagBtn:SetEnabled(ns.bankOpen == true)
+    local matchOk = (ns.bankOpen == true) and ((stats.matchingInBags or 0) > 0)
+    local reagOk = (ns.bankOpen == true) and ((stats.reagentsInBags or 0) > 0)
+    dr.restackBtn:SetEnabled(matchOk)
+    dr.restackBtn:SetAlpha(matchOk and 1.0 or 0.45)
+    dr.reagBtn:SetEnabled(reagOk)
+    dr.reagBtn:SetAlpha(reagOk and 1.0 or 0.45)
   elseif tab == "withdraw" then
     local ui = self.withUI
     ui.head.label:SetText(withdrawHeaderText())
@@ -4140,7 +4154,9 @@ function Panel:Refresh()
       local ico = ns.Compat.IconMarkup(b.pbkIconPath, 16)
       b:SetText(cnt > 0 and (ico .. " " .. tostring(cnt)) or ico)
       b.pbkTip = ns.L(b.pbkLabelKey) .. (cnt > 0 and (" (" .. cnt .. ")") or "") .. " — " .. ns.L(b.pbkTipKey)
-      b:SetEnabled(ns.bankOpen == true)
+      local canWith = (ns.bankOpen == true) and (cnt > 0)
+      b:SetEnabled(canWith)
+      b:SetAlpha(canWith and 1.0 or 0.45)
     end
 
     for _, tile in ipairs(wr.profTiles) do
@@ -4164,12 +4180,16 @@ function Panel:Refresh()
     wr.bottomHead.label:SetText(ns.L("secQuickPull"))
     local rCnt = bankCats.reagents or 0
     local bCnt = bankCats.soulbound or 0
+    local rOk = (ns.bankOpen == true) and (rCnt > 0)
+    local bOk = (ns.bankOpen == true) and (bCnt > 0)
     wr.reagBtn:SetText(ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_10_Blue", 14) .. " " .. ns.L("btnReagShort") .. (rCnt > 0 and (" (" .. rCnt .. ")") or ""))
     wr.reagBtn.pbkTip = ns.L("actWithdrawReagTip")
-    wr.reagBtn:SetEnabled(ns.bankOpen == true)
+    wr.reagBtn:SetEnabled(rOk)
+    wr.reagBtn:SetAlpha(rOk and 1.0 or 0.45)
     wr.boundBtn:SetText(ns.Compat.IconMarkup("Interface\\Icons\\INV_Chest_Plate06", 14) .. " " .. ns.L("withBound") .. (bCnt > 0 and (" (" .. bCnt .. ")") or ""))
     wr.boundBtn.pbkTip = ns.L("withBoundTip")
-    wr.boundBtn:SetEnabled(ns.bankOpen == true)
+    wr.boundBtn:SetEnabled(bOk)
+    wr.boundBtn:SetAlpha(bOk and 1.0 or 0.45)
   elseif tab == "alts" then
     local ui = self.altsUI
     local hasPadBag = type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.GetCachedItems) == "function"

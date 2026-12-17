@@ -163,6 +163,7 @@ function Engine:ScanVault(vaultType, filterTabIdx, category, searchText, showEmp
     freeSlots = 0,
     matchingInBags = 0,
     reagentsInBags = 0,
+    catCounts = { all = 0, gear = 0, trade = 0, consumable = 0, quest = 0 },
     bagFreeSlots = ns.Compat.CountFreeBagSlots(),
     tabs = {},
     offline = not ns.bankOpen,
@@ -204,6 +205,10 @@ function Engine:ScanVault(vaultType, filterTabIdx, category, searchText, showEmp
           bankItemCounts[rec.itemID] = (bankItemCounts[rec.itemID] or 0) + (rec.count or 1)
           tallyBankItem(rec)
           if includeTab then
+            stats.catCounts.all = (stats.catCounts.all or 0) + 1
+            if rec.category and stats.catCounts[rec.category] ~= nil then
+              stats.catCounts[rec.category] = stats.catCounts[rec.category] + 1
+            end
             local catOk = (cat == "all") or (rec.category == cat)
             if catOk and matchesSearch(rec, q) then
               filtered[#filtered + 1] = rec
@@ -254,8 +259,14 @@ function Engine:ScanVault(vaultType, filterTabIdx, category, searchText, showEmp
           tabName = it.tabName or "Bank",
         }
         tallyBankItem(rec)
-        if includeTab and ((cat == "all") or (rec.category == cat)) and matchesSearch(rec, q) then
-          filtered[#filtered + 1] = rec
+        if includeTab then
+          stats.catCounts.all = (stats.catCounts.all or 0) + 1
+          if rec.category and stats.catCounts[rec.category] ~= nil then
+            stats.catCounts[rec.category] = stats.catCounts[rec.category] + 1
+          end
+          if ((cat == "all") or (rec.category == cat)) and matchesSearch(rec, q) then
+            filtered[#filtered + 1] = rec
+          end
         end
       end
     end
@@ -628,7 +639,7 @@ local function anyLockedInContainers(bagIDs)
   return false
 end
 
-function Engine:FindNextBankCombine()
+function Engine:FindNextBankCombine(ignoreSkipped)
   local containers = ns.Compat.GetBankContainers(self.vaultType)
   local partials = {}
   for _, c in ipairs(containers) do
@@ -641,7 +652,7 @@ function Engine:FindNextBankCombine()
           local prev = partials[info.itemID]
           if prev then
             local key = string.format("%d:%d:%d>%d:%d", c.bagID, slot, info.itemID, prev.bag, prev.slot)
-            if not self.skipped[key] then
+            if ignoreSkipped or not self.skipped[key] then
               return c.bagID, slot, prev.bag, prev.slot, key, info.itemID, info.count
             end
           else
@@ -674,7 +685,7 @@ local function sortComparator(a, b, mode)
   return a.count > b.count
 end
 
-function Engine:FindNextBankSortSwap()
+function Engine:FindNextBankSortSwap(ignoreSkipped)
   local containers = ns.Compat.GetBankContainers(self.vaultType)
   local slots, items = {}, {}
   for _, c in ipairs(containers) do
@@ -703,7 +714,7 @@ function Engine:FindNextBankSortSwap()
         if not s.empty and not s.locked and not dst.locked
             and s.itemID == want.itemID and s.count == want.count and s.quality == want.quality then
           local key = string.format("%d:%d:%d<>%d:%d", s.bag, s.slot, s.itemID, dst.bag, dst.slot)
-          if not self.skipped[key] then
+          if ignoreSkipped or not self.skipped[key] then
             return s.bag, s.slot, dst.bag, dst.slot, key, s.itemID, s.count
           end
         end
@@ -711,6 +722,16 @@ function Engine:FindNextBankSortSwap()
     end
   end
   return nil
+end
+
+function Engine:NeedsSort()
+  if not ns.bankOpen or self.running then return false end
+  local mode = (ns.db and ns.db.sortMode) or "category"
+  if mode == "native" and ns.Compat.HasNativeBankSort(self.vaultType) then
+    return ((self.stats and self.stats.usedSlots) or 0) > 1
+  end
+  if self:FindNextBankCombine(true) ~= nil then return true end
+  return self:FindNextBankSortSwap(true) ~= nil
 end
 
 function Engine:Step()

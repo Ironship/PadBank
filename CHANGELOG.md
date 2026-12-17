@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.16
+
+- **Grey Out Unavailable Buttons Across Vault, Deposit & Withdraw**:
+  - Vault category filters now grey out whenever the current vault/tab has `0` items in that category.
+  - Vault utility buttons (*Deposit Matching*, *Deposit Reagents*, *Withdraw Category*, *Sort Bank* via `Engine:NeedsSort()`, *Group*, and *Buy Slot/Tab*) plus Deposit/Withdraw category & quick buttons now desaturate / grey out whenever the bank is closed, no items match, sorting isn't needed, or funds are insufficient.
+  - Fixed Classic theme parchment ignoring the **Panel opacity** slider (`SetVertexColor` alpha) and read `ns.VERSION` dynamically from `PadBank.toc`.
+
 ## 0.1.15
 
 - **Buttons, Bag Sync, Tooltips & Settings Audit Fixes**:
