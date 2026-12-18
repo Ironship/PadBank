@@ -26,6 +26,9 @@ local Engine = {
   bankCatCounts = {},
   failCounts = {},
   pendingMove = nil,
+  _bankRev = 0,
+  _needsSortKey = nil,
+  _needsSortVal = false,
   filterCat = "all",
   filterSearch = "",
   stats = {
@@ -60,6 +63,30 @@ local function classifyItem(classID, quality, hasNoValue, isReagent)
   if classID == 0 then return "consumable" end
   if classID == 7 or classID == 9 or classID == 3 or isReagent then return "trade" end
   return "misc"
+end
+
+local function buildOfflineRecord(it)
+  return {
+    bag = it.bag,
+    slot = it.slot,
+    empty = false,
+    offline = true,
+    itemID = it.id,
+    link = it.link,
+    name = it.name or ("Item #" .. tostring(it.id)),
+    icon = it.icon or "Interface\\Icons\\INV_Misc_QuestionMark",
+    count = tonumber(it.count) or 1,
+    quality = tonumber(it.quality) or 1,
+    classID = it.classID or -1,
+    subClassID = it.subClassID or 0,
+    itemType = it.itemType or "",
+    itemSubType = it.itemSubType or "",
+    ilvl = it.ilvl,
+    sellPrice = tonumber(it.sellPrice) or 0,
+    category = classifyItem(it.classID or -1, it.quality or 1, false, false),
+    tabIndex = it.tabIndex or 1,
+    tabName = it.tabName or "Bank",
+  }
 end
 
 local function itemMatchesProfession(prof, classID, subClassID)
@@ -236,28 +263,7 @@ function Engine:ScanVault(vaultType, filterTabIdx, category, searchText, showEmp
       for _, it in ipairs(snap.items or {}) do
         bankItemCounts[it.id] = (bankItemCounts[it.id] or 0) + (tonumber(it.count) or 1)
         local includeTab = (filterTabIdx == nil) or (filterTabIdx == (it.tabIndex or 1))
-        local recCat = classifyItem(it.classID or -1, it.quality or 1, false, false)
-        local rec = {
-          bag = it.bag,
-          slot = it.slot,
-          empty = false,
-          offline = true,
-          itemID = it.id,
-          link = it.link,
-          name = it.name or ("Item #" .. tostring(it.id)),
-          icon = it.icon or "Interface\\Icons\\INV_Misc_QuestionMark",
-          count = tonumber(it.count) or 1,
-          quality = tonumber(it.quality) or 1,
-          classID = it.classID or -1,
-          subClassID = it.subClassID or 0,
-          itemType = it.itemType or "",
-          itemSubType = it.itemSubType or "",
-          ilvl = it.ilvl,
-          sellPrice = tonumber(it.sellPrice) or 0,
-          category = recCat,
-          tabIndex = it.tabIndex or 1,
-          tabName = it.tabName or "Bank",
-        }
+        local rec = buildOfflineRecord(it)
         tallyBankItem(rec)
         if includeTab then
           stats.catCounts.all = (stats.catCounts.all or 0) + 1
@@ -358,18 +364,7 @@ function Engine:ScanBankForWithdraw(searchText)
     local snap = (self.vaultType == "warband") and (ns.db and ns.db.warband) or ns.GetCachedBank()
     if type(snap) == "table" then
       for _, it in ipairs(snap.items or {}) do
-        local rec = {
-          bag = it.bag, slot = it.slot, empty = false, offline = true,
-          itemID = it.id, link = it.link,
-          name = it.name or ("Item #" .. tostring(it.id)),
-          icon = it.icon or "Interface\\Icons\\INV_Misc_QuestionMark",
-          count = tonumber(it.count) or 1,
-          quality = tonumber(it.quality) or 1,
-          classID = it.classID or -1, subClassID = it.subClassID or 0,
-          itemType = it.itemType or "", itemSubType = it.itemSubType or "",
-          category = classifyItem(it.classID or -1, it.quality or 1, false, false),
-          tabIndex = it.tabIndex or 1, tabName = it.tabName or "Bank",
-        }
+        local rec = buildOfflineRecord(it)
         if matchesSearch(rec, q) then
           list[#list + 1] = rec
         end
@@ -545,6 +540,7 @@ function Engine:Finish(reason, customSummary)
 
   local chainMode = self._chainNextMode
   self._chainNextMode = nil
+  self:InvalidateSortCache()
   if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
   if chainMode and reason == "done" and ns.bankOpen and not ns.Compat.InCombat() then
     ns.ScheduleOnce("pbk_chain_next", 0.15, function()
@@ -560,16 +556,23 @@ function Engine:Stop(notify)
   self:Finish(notify and "stopped" or "silent")
 end
 
+function Engine:InvalidateSortCache()
+  self._bankRev = (self._bankRev or 0) + 1
+  self._needsSortKey = nil
+end
+
 function Engine:OnBankClosed()
   self.buyArmedUntil = 0
   self.goldArmedUntil = 0
   self.goldArmedDelta = nil
   self.pendingMove = nil
   self._chainNextMode = nil
+  self:InvalidateSortCache()
   if self.running then self:Finish("silent") end
 end
 
 function Engine:OnBankUpdate()
+  self:InvalidateSortCache()
   -- Gently advance step timer only after a brief minimum floor so server bag state has settled.
   if self.running and self.pendingMove then
     local info = ns.Compat.GetBagItemInfo(self.pendingMove.bag, self.pendingMove.slot)
@@ -639,10 +642,40 @@ local function anyLockedInContainers(bagIDs)
   return false
 end
 
+local function isReagentContainer(c)
+  return c.isReagent == true or c.bagID == (REAGENTBANK_CONTAINER or -3)
+end
+
+local function getCombineBucket(c)
+  if isReagentContainer(c) then return "reagent" end
+  return c.bagType or 0
+end
+
+local function getLowName(rec)
+  if not rec._lowName then
+    rec._lowName = ns.Compat.LowerUTF8(rec.name or "")
+  end
+  return rec._lowName
+end
+
+local function isSameSortSlot(a, b)
+  return (not a.empty) and (not b.empty)
+    and a.itemID == b.itemID
+    and a.count == b.count
+    and a.quality == b.quality
+    and (a.ilvl or 0) == (b.ilvl or 0)
+end
+
 function Engine:FindNextBankCombine(ignoreSkipped)
   local containers = ns.Compat.GetBankContainers(self.vaultType)
-  local partials = {}
+  local partialsByBucket = {}
   for _, c in ipairs(containers) do
+    local bucket = getCombineBucket(c)
+    local partials = partialsByBucket[bucket]
+    if not partials then
+      partials = {}
+      partialsByBucket[bucket] = partials
+    end
     for slot = 1, (c.slots or 0) do
       local info = ns.Compat.GetBagItemInfo(c.bagID, slot)
       if info and info.itemID and not info.locked then
@@ -668,8 +701,10 @@ end
 local function sortComparator(a, b, mode)
   if mode == "quality" then
     if a.quality ~= b.quality then return a.quality > b.quality end
-    local na, nb = ns.Compat.LowerUTF8(a.name), ns.Compat.LowerUTF8(b.name)
+    local na, nb = getLowName(a), getLowName(b)
     if na ~= nb then return na < nb end
+    local ia, ib = a.ilvl or 0, b.ilvl or 0
+    if ia ~= ib then return ia > ib end
     if a.itemID ~= b.itemID then return a.itemID < b.itemID end
     return a.count > b.count
   end
@@ -679,7 +714,7 @@ local function sortComparator(a, b, mode)
   if a.quality ~= b.quality then return a.quality > b.quality end
   local ia, ib = a.ilvl or 0, b.ilvl or 0
   if ia ~= ib then return ia > ib end
-  local na, nb = ns.Compat.LowerUTF8(a.name), ns.Compat.LowerUTF8(b.name)
+  local na, nb = getLowName(a), getLowName(b)
   if na ~= nb then return na < nb end
   if a.itemID ~= b.itemID then return a.itemID < b.itemID end
   return a.count > b.count
@@ -689,7 +724,7 @@ function Engine:FindNextBankSortSwap(ignoreSkipped)
   local containers = ns.Compat.GetBankContainers(self.vaultType)
   local slots, items = {}, {}
   for _, c in ipairs(containers) do
-    if (c.bagType or 0) == 0 and not c.isReagent then
+    if (c.bagType or 0) == 0 and not isReagentContainer(c) then
       for slot = 1, (c.slots or 0) do
         local rec = self:BuildLiveRecord(c.bagID, slot, c)
         slots[#slots + 1] = rec
@@ -707,12 +742,10 @@ function Engine:FindNextBankSortSwap(ignoreSkipped)
   for rank = 1, #desired do
     local dst = slots[rank]
     local want = desired[rank]
-    local same = (not dst.empty) and dst.itemID == want.itemID and dst.count == want.count and dst.quality == want.quality
-    if not same then
+    if not isSameSortSlot(dst, want) then
       for j = rank + 1, #slots do
         local s = slots[j]
-        if not s.empty and not s.locked and not dst.locked
-            and s.itemID == want.itemID and s.count == want.count and s.quality == want.quality then
+        if not s.empty and not s.locked and not dst.locked and isSameSortSlot(s, want) then
           local key = string.format("%d:%d:%d<>%d:%d", s.bag, s.slot, s.itemID, dst.bag, dst.slot)
           if ignoreSkipped or not self.skipped[key] then
             return s.bag, s.slot, dst.bag, dst.slot, key, s.itemID, s.count
@@ -730,8 +763,61 @@ function Engine:NeedsSort()
   if mode == "native" and ns.Compat.HasNativeBankSort(self.vaultType) then
     return ((self.stats and self.stats.usedSlots) or 0) > 1
   end
-  if self:FindNextBankCombine(true) ~= nil then return true end
-  return self:FindNextBankSortSwap(true) ~= nil
+  local cacheKey = string.format("%s:%s:%d", tostring(self.vaultType), tostring(mode), tonumber(self._bankRev) or 0)
+  if self._needsSortKey == cacheKey then
+    return self._needsSortVal == true
+  end
+
+  local needs = false
+  local containers = ns.Compat.GetBankContainers(self.vaultType)
+  local partialsByBucket = {}
+  local seenEmpty = false
+  local prevItem = nil
+
+  for _, c in ipairs(containers) do
+    local bucket = getCombineBucket(c)
+    local partials = partialsByBucket[bucket]
+    if not partials then
+      partials = {}
+      partialsByBucket[bucket] = partials
+    end
+    local sortable = (c.bagType or 0) == 0 and not isReagentContainer(c)
+    for slot = 1, (c.slots or 0) do
+      local info = ns.Compat.GetBagItemInfo(c.bagID, slot)
+      if not info then
+        if sortable then seenEmpty = true end
+      else
+        if info.itemID and not info.locked then
+          local _, _, _, _, _, _, _, maxStack = ns.Compat.GetItemInfo(info.link or info.itemID)
+          maxStack = tonumber(maxStack) or 1
+          if maxStack > 1 and info.count < maxStack then
+            if partials[info.itemID] then
+              needs = true
+              break
+            end
+            partials[info.itemID] = true
+          end
+        end
+        if sortable then
+          if seenEmpty then
+            needs = true
+            break
+          end
+          local rec = self:BuildLiveRecord(c.bagID, slot, c)
+          if prevItem and sortComparator(rec, prevItem, mode) then
+            needs = true
+            break
+          end
+          prevItem = rec
+        end
+      end
+    end
+    if needs then break end
+  end
+
+  self._needsSortKey = cacheKey
+  self._needsSortVal = needs
+  return needs
 end
 
 function Engine:Step()
@@ -756,6 +842,7 @@ function Engine:Step()
       self.failCounts[pm.key] = nil
     else
       if (now - pm.at) < 0.45 then
+        self.lastActionTime = now
         return -- still waiting on server BAG_UPDATE_DELAYED
       end
       -- Timed out with zero change: retry once, then skip genuinely unmovable slot
@@ -776,6 +863,7 @@ function Engine:Step()
   if anyLockedInContainers(bankIDs) or (self.mode ~= "sort_bank" and anyLockedInContainers(bagIDs)) then
     if not self.lockWaitSince then self.lockWaitSince = now end
     if (now - self.lockWaitSince) < 1.5 then
+      self.lastActionTime = now
       return
     end
   end

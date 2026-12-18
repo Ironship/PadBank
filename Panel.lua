@@ -4,7 +4,8 @@ local _, ns = ...
 
 local Panel = {
   frame = nil,
-  activeTab = "vault", -- "vault" | "deposit" | "withdraw" | "alts" | "settings"
+  activeTab = "vault", -- "vault" | "transfer" | "alts" | "settings"
+  transferDir = "deposit", -- "deposit" | "withdraw"
   depPageNum = 1,
   withPageNum = 1,
   filterCat = "all",
@@ -85,6 +86,11 @@ local VALID_POINTS = {
   LEFT = true, CENTER = true, RIGHT = true,
   BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true,
 }
+
+local function posDim(v, fallback)
+  v = tonumber(v)
+  return (v and v > 1) and v or fallback
+end
 
 local CATEGORIES = {
   { key = "all",        labelKey = "catAll",    icon = "Interface\\Icons\\INV_Box_01" },
@@ -534,6 +540,11 @@ local function setWindowPortrait(f, texture)
   end
 end
 
+local function resolveSideTabTip(tipKey)
+  if type(tipKey) == "function" then return tipKey() end
+  return ns.L(tipKey)
+end
+
 local function makeSideTab(parent, iconPath, tipKey, onClick)
   local okTpl, btn = pcall(CreateFrame, "Button", nil, parent, "BackdropTemplate")
   if not okTpl or type(btn) ~= "table" then btn = CreateFrame("Button", nil, parent) end
@@ -567,7 +578,7 @@ local function makeSideTab(parent, iconPath, tipKey, onClick)
   end)
   btn:SetScript("OnClick", onClick)
   btn:SetScript("OnEnter", function(selfBtn)
-    local tip = ns.L(selfBtn.pbkTipKey)
+    local tip = resolveSideTabTip(selfBtn.pbkTipKey)
     Panel.hoverTip = tip
     Panel:UpdateTrayText()
     if not selfBtn.pbkIsActive and type(selfBtn.SetBackdropBorderColor) == "function" then
@@ -580,7 +591,7 @@ local function makeSideTab(parent, iconPath, tipKey, onClick)
     end
   end)
   btn:SetScript("OnLeave", function(selfBtn)
-    local tip = ns.L(selfBtn.pbkTipKey)
+    local tip = resolveSideTabTip(selfBtn.pbkTipKey)
     if Panel.hoverTip == tip then
       Panel.hoverTip = nil
       Panel:UpdateTrayText()
@@ -721,9 +732,8 @@ end
 
 function Panel:CloseBank()
   if ns.bankOpen then
-    if ns.SaveLiveBankSnapshot then ns.SaveLiveBankSnapshot() end
-    ns.Compat.CloseBank()
     self:OnBankClosed()
+    ns.Compat.CloseBank()
   else
     self:Hide()
   end
@@ -762,11 +772,11 @@ function Panel:ApplyPosition()
   -- AND PadBag's 42px Left Side Tabs 100% on-screen with zero clipping at any resolution/UI scale!
   if ns.Compat.IsAnyBagOpen() then
     local screenW = (type(UIParent) == "table" and type(UIParent.GetWidth) == "function" and UIParent:GetWidth()) or 1366
-    local bankW = (f:GetWidth() or WIN_WIDTH) * scale
+    local bankW = posDim(f:GetWidth(), WIN_WIDTH) * scale
     local bagF = _G.PadBagPanel
     local bagScale = (bagF and type(bagF.GetScale) == "function" and bagF:GetScale()) or 1
     if bagScale <= 0 then bagScale = 1 end
-    local bagW = ((bagF and type(bagF.GetWidth) == "function" and bagF:GetWidth()) or 584) * bagScale
+    local bagW = posDim(bagF and type(bagF.GetWidth) == "function" and bagF:GetWidth(), 584) * bagScale
     local gap = math.floor(52 * bagScale)
     local leftPx = math.max(math.floor(48 * scale), math.floor((screenW - (bankW + gap + bagW)) / 2))
     f:SetPoint("LEFT", UIParent, "LEFT", math.floor(leftPx / scale), 20)
@@ -1038,7 +1048,8 @@ function Panel:BuildItemMenu(host)
   pop:SetFrameStrata("DIALOG")
   pop:SetFrameLevel(20)
   pop:SetSize(240, 190)
-  pop:SetPoint("CENTER", host, "CENTER", 0, 10)
+  pop:SetClampedToScreen(true)
+  pop:SetPoint("TOPRIGHT", host, "TOPRIGHT", -12, -66)
   pop:EnableMouse(true)
   if type(pop.SetBackdrop) == "function" then
     pop:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
@@ -1220,6 +1231,8 @@ function Panel:OpenItemMenu(rec, anchorNode)
     end
   end
   pop:SetHeight(36 + #actions * 28)
+  pop:ClearAllPoints()
+  pop:SetPoint("TOPRIGHT", self.frame, "TOPRIGHT", -12, -66)
   if pop.catcher then
     pop.catcher:SetFrameStrata("HIGH")
     pop.catcher:SetFrameLevel(10)
@@ -1485,10 +1498,76 @@ local function buildVaultHero(heroPane, topBar)
     ui.catBtns[i] = b
   end
 
+  -- Sticky Bank Tab Strip above ScrollFrame (shown whenever #tabs > 1)
+  local tabBar = CreateFrame("Frame", nil, heroPane)
+  tabBar:SetHeight(24)
+  tabBar:SetPoint("TOPLEFT", heroPane, "TOPLEFT", 0, 0)
+  tabBar:SetPoint("TOPRIGHT", heroPane, "TOPRIGHT", 0, 0)
+  tabBar:Hide()
+  ui.tabBar = tabBar
+
+  local tabAllBtn = makeQuietToolBtn(tabBar, 46, 22, function()
+    Panel.filterTabIdx = nil
+    ns.Compat.PlaySound("click")
+    Panel:Refresh()
+  end)
+  tabAllBtn:SetPoint("LEFT", tabBar, "LEFT", 0, 0)
+  ui.tabAllBtn = tabAllBtn
+
+  -- BOTTOM COMPACT FOOTER (46px): Full-width Inspector Strip
+  local footer = CreateFrame("Frame", nil, heroPane)
+  footer:SetHeight(46)
+  footer:SetPoint("BOTTOMLEFT", heroPane, "BOTTOMLEFT", 0, 0)
+  footer:SetPoint("BOTTOMRIGHT", heroPane, "BOTTOMRIGHT", 0, 0)
+  ui.footer = footer
+
+  -- Scrollable Vault Grid Viewport (handles 5-8 bank tabs / 588+ slots without overflowing off-screen)
+  local scrollFrame = CreateFrame("ScrollFrame", nil, heroPane)
+  scrollFrame:SetPoint("TOPLEFT", heroPane, "TOPLEFT", 0, -2)
+  scrollFrame:SetPoint("BOTTOMRIGHT", footer, "TOPRIGHT", 0, 6)
+  if type(scrollFrame.SetClipsChildren) == "function" then scrollFrame:SetClipsChildren(true) end
+  scrollFrame:EnableMouseWheel(true)
+  scrollFrame.pbkMaxScroll = 0
+  scrollFrame.pbkScrollStep = 40
+  scrollFrame:SetScript("OnMouseWheel", function(sf, delta)
+    Panel:ScrollVaultBy(-((delta or 0) * (sf.pbkScrollStep or 40)))
+  end)
+  ui.scrollFrame = scrollFrame
+
+  local scrollChild = CreateFrame("Frame", nil, scrollFrame)
+  scrollChild:SetSize(560, 320)
+  scrollFrame:SetScrollChild(scrollChild)
+  ui.scrollChild = scrollChild
+
+  local scrollTrack = CreateFrame("Frame", nil, heroPane)
+  scrollTrack:SetWidth(5)
+  scrollTrack:SetPoint("TOPRIGHT", scrollFrame, "TOPRIGHT", -1, -2)
+  scrollTrack:SetPoint("BOTTOMRIGHT", scrollFrame, "BOTTOMRIGHT", -1, 2)
+  scrollTrack.bg = scrollTrack:CreateTexture(nil, "BACKGROUND")
+  scrollTrack.bg:SetAllPoints()
+  scrollTrack.bg:SetColorTexture(unpack(COLOR.rowBg))
+  scrollTrack.thumb = scrollTrack:CreateTexture(nil, "ARTWORK")
+  scrollTrack.thumb:SetWidth(5)
+  scrollTrack.thumb:SetPoint("TOP", scrollTrack, "TOP", 0, 0)
+  scrollTrack.thumb:SetHeight(24)
+  scrollTrack.thumb:SetColorTexture(unpack(COLOR.hotBd))
+  if ns.Compat and ns.Compat.RegisterThemedCallback then
+    ns.Compat.RegisterThemedCallback(function()
+      if type(scrollTrack.bg.SetColorTexture) == "function" then
+        scrollTrack.bg:SetColorTexture(unpack(COLOR.rowBg))
+      end
+      if type(scrollTrack.thumb.SetColorTexture) == "function" then
+        scrollTrack.thumb:SetColorTexture(unpack(COLOR.hotBd))
+      end
+    end)
+  end
+  scrollTrack:Hide()
+  ui.scrollTrack = scrollTrack
+
   -- Reusable section headers for grouped "All" category view (non-focusable)
   ui.groupHeaders = {}
   for i = 1, 8 do
-    local h = CreateFrame("Frame", nil, heroPane)
+    local h = CreateFrame("Frame", nil, scrollChild)
     h:SetHeight(16)
     h.pbkSkipPad = true
     h.label = ns.Fonts:Ink(h, "OVERLAY", "NormalSmall")
@@ -1503,24 +1582,19 @@ local function buildVaultHero(heroPane, topBar)
     ui.groupHeaders[i] = h
   end
 
-  -- Dynamic Bank Slot Pool (ZERO pagination — grows on demand to fit all slots!)
+  -- Dynamic Bank Slot Pool (grows on demand inside ScrollFrame!)
   ui.slots = {}
   for i = 1, INITIAL_BANK_SLOTS do
-    ui.slots[i] = createBankSlotButton(heroPane)
+    ui.slots[i] = createBankSlotButton(scrollChild)
   end
-
-  -- BOTTOM COMPACT FOOTER (46px): Slim Inspector Strip (left) | Mini Bank Tabs/Bags Filter Strip (right, ZERO pager!)
-  local footer = CreateFrame("Frame", nil, heroPane)
-  footer:SetHeight(46)
-  footer:SetPoint("BOTTOMLEFT", heroPane, "BOTTOMLEFT", 0, 0)
-  footer:SetPoint("BOTTOMRIGHT", heroPane, "BOTTOMRIGHT", 0, 0)
-  ui.footer = footer
 
   ui.tabBtns = {}
   for i = 1, 8 do
-    local okT, b = pcall(CreateFrame, "Button", nil, footer, "BackdropTemplate")
-    if not okT or type(b) ~= "table" then b = CreateFrame("Button", nil, footer) end
-    b:SetSize(32, 44)
+    local okT, b = pcall(CreateFrame, "Button", nil, tabBar, "BackdropTemplate")
+    if not okT or type(b) ~= "table" then b = CreateFrame("Button", nil, tabBar) end
+    b:SetSize(48, 22)
+    b.pbkBaseBg = COLOR.rowBg
+    b.pbkBaseBd = COLOR.rowBd
     if type(b.SetBackdrop) == "function" then
       b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
       b:SetBackdropColor(unpack(COLOR.rowBg))
@@ -1530,11 +1604,13 @@ local function buildVaultHero(heroPane, topBar)
       end
     end
     b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetSize(22, 22)
-    b.icon:SetPoint("TOP", 0, -4)
+    b.icon:SetSize(15, 15)
+    b.icon:SetPoint("LEFT", 4, 0)
     b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     b.free = setShadow(ns.Fonts:String(b, "OVERLAY", "DisableSmall"))
-    b.free:SetPoint("BOTTOM", 0, 3)
+    b.free:SetPoint("LEFT", b.icon, "RIGHT", 3, 0)
+    b.free:SetPoint("RIGHT", -4, 0)
+    b.free:SetJustifyH("RIGHT")
     b.free:SetTextColor(unpack(COLOR.cream))
     b:SetScript("OnClick", function(selfBtn)
       if not selfBtn.pbkTabIdx then return end
@@ -1620,6 +1696,238 @@ local function withdrawHeaderText()
     return ns.L("secYourBankWithdrawPad", ns.Compat.KeyGlyph("PAD1", 15))
   end
   return ns.L("secYourBankWithdrawMKB")
+end
+
+local function buildContainerTargetStrip(rightPane, isWithdraw)
+  local strip = CreateFrame("Frame", nil, rightPane)
+  strip:SetHeight(22)
+  local vBtn = makeQuietToolBtn(strip, 68, 22, function()
+    ns.Engine.vaultType = "character"
+    Panel.filterTabIdx = nil
+    ns.Compat.PlaySound("click")
+    Panel:Refresh()
+  end)
+  local rBtn = makeQuietToolBtn(strip, 68, 22, function()
+    ns.Engine:StartBatch(isWithdraw and "withdraw_reagents" or "deposit_reagents")
+  end)
+  local wBtn = makeQuietToolBtn(strip, 68, 22, function()
+    ns.Engine.vaultType = "warband"
+    Panel.filterTabIdx = nil
+    ns.Compat.PlaySound("click")
+    Panel:Refresh()
+  end)
+  rightPane.targetStrip = strip
+  rightPane.targetVaultBtn = vBtn
+  rightPane.targetReagBtn = rBtn
+  rightPane.targetWarbandBtn = wBtn
+end
+
+local function layoutContainerTargetStrip(rp, rw)
+  if not rp or not rp.targetStrip then return end
+  local btns = {}
+  if rp.targetVaultBtn and rp.targetVaultBtn:IsShown() then btns[#btns + 1] = rp.targetVaultBtn end
+  if rp.targetReagBtn and rp.targetReagBtn:IsShown() then btns[#btns + 1] = rp.targetReagBtn end
+  if rp.targetWarbandBtn and rp.targetWarbandBtn:IsShown() then btns[#btns + 1] = rp.targetWarbandBtn end
+  if #btns == 0 then return end
+  local gap = 4
+  local w = math.floor((rw - gap * (#btns - 1)) / #btns)
+  local rem = rw - (w * #btns + gap * (#btns - 1))
+  for i, b in ipairs(btns) do
+    b:ClearAllPoints()
+    b:SetSize(w + (i == #btns and rem or 0), 22)
+    b:SetPoint("LEFT", rp.targetStrip, "LEFT", (i - 1) * (w + gap), 0)
+  end
+end
+
+local function updateContainerTargetStrip(rp, isWithdraw, stats)
+  if not rp or not rp.targetStrip then return end
+  local isWarband = (ns.Engine.vaultType == "warband")
+  local hasWarband = (ns.Compat.HasWarbandBank and ns.Compat.HasWarbandBank() == true)
+  local hasReagent = (type(IsReagentBankUnlocked) == "function")
+    or (type(REAGENTBANK_CONTAINER) == "number" and ns.Compat.GetBagNumSlots(REAGENTBANK_CONTAINER) > 0)
+
+  local icoVault = ns.Compat.IconMarkup("Interface\\Icons\\INV_Box_01", 12)
+  local icoReag = ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_10_Blue", 12)
+  local icoWb = ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_GroupLooking", 12)
+
+  local vBtn = rp.targetVaultBtn
+  vBtn.label:SetText(icoVault .. " " .. ns.L("tabVault"))
+  vBtn.pbkTip = ns.L("vaultChar")
+  vBtn.pbkDisabled = false
+  vBtn.pbkSkipPad = false
+  vBtn.pbkBaseBg = (not isWarband) and COLOR.hotBg or COLOR.rowBg
+  vBtn.pbkBaseBd = (not isWarband) and COLOR.hotBd or COLOR.rowBd
+  vBtn.label:SetTextColor(unpack((not isWarband) and COLOR.gold or COLOR.cream))
+  if type(vBtn.SetBackdropColor) == "function" then
+    vBtn:SetBackdropColor(unpack(vBtn.pbkBaseBg))
+    vBtn:SetBackdropBorderColor(unpack(vBtn.pbkBaseBd))
+  end
+  vBtn:SetAlpha(1.0)
+  vBtn:Show()
+
+  local rBtn = rp.targetReagBtn
+  if hasReagent then
+    local reagLbl = _G.REAGENT_BANK or _G.BAG_FILTER_REAGENTS or "Reagent"
+    local bankCats = ns.Engine.bankCatCounts or {}
+    local rCnt = isWithdraw and (bankCats.reagents or 0) or ((stats and stats.reagentsInBags) or 0)
+    local rOk = (ns.bankOpen == true) and (rCnt > 0)
+    rBtn.label:SetText(icoReag .. " " .. reagLbl)
+    rBtn.pbkTip = isWithdraw and ns.L("actWithdrawReagTip") or ns.L("actDepositReagTip")
+    rBtn.pbkDisabled = not rOk
+    rBtn.pbkSkipPad = not rOk
+    rBtn.pbkBaseBg = COLOR.rowBg
+    rBtn.pbkBaseBd = rOk and COLOR.blue or COLOR.rowBd
+    rBtn.label:SetTextColor(unpack(rOk and COLOR.blue or COLOR.muted))
+    if type(rBtn.SetBackdropColor) == "function" then
+      rBtn:SetBackdropColor(unpack(rBtn.pbkBaseBg))
+      rBtn:SetBackdropBorderColor(unpack(rBtn.pbkBaseBd))
+    end
+    rBtn:SetAlpha(rOk and 1.0 or 0.45)
+    rBtn:Show()
+  else
+    rBtn.pbkDisabled = true
+    rBtn.pbkSkipPad = true
+    rBtn:Hide()
+  end
+
+  local wBtn = rp.targetWarbandBtn
+  if hasWarband then
+    wBtn.label:SetText(icoWb .. " " .. ns.L("vaultWarband"))
+    wBtn.pbkTip = ns.L("vaultWarband")
+    wBtn.pbkDisabled = false
+    wBtn.pbkSkipPad = false
+    wBtn.pbkBaseBg = isWarband and { 0.10, 0.22, 0.34, 0.96 } or COLOR.rowBg
+    wBtn.pbkBaseBd = isWarband and COLOR.blue or COLOR.rowBd
+    wBtn.label:SetTextColor(unpack(isWarband and COLOR.blue or COLOR.cream))
+    if type(wBtn.SetBackdropColor) == "function" then
+      wBtn:SetBackdropColor(unpack(wBtn.pbkBaseBg))
+      wBtn:SetBackdropBorderColor(unpack(wBtn.pbkBaseBd))
+    end
+    wBtn:SetAlpha(1.0)
+    wBtn:Show()
+  else
+    wBtn.pbkDisabled = true
+    wBtn.pbkSkipPad = true
+    wBtn:Hide()
+  end
+end
+
+local function buildProfTiles(rightPane, opts)
+  local tiles = {}
+  for i, prof in ipairs(ns.PROFESSIONS) do
+    local okT, tile = pcall(CreateFrame, "Button", nil, rightPane, "BackdropTemplate")
+    if not okT or type(tile) ~= "table" then tile = CreateFrame("Button", nil, rightPane) end
+    tile:SetSize(39, 34)
+    tile.pbkBaseBg = COLOR.rowBg
+    tile.pbkBaseBd = COLOR.rowBd
+    if type(tile.SetBackdrop) == "function" then
+      tile:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+      tile:SetBackdropColor(unpack(COLOR.rowBg))
+      tile:SetBackdropBorderColor(unpack(COLOR.rowBd))
+      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+        ns.Compat.RegisterThemedBackdrop(tile, "rowBg", "rowBd", { bgField = "pbkBaseBg", bdField = "pbkBaseBd" })
+      end
+    end
+    tile.ico = tile:CreateTexture(nil, "ARTWORK")
+    tile.ico:SetSize(20, 20)
+    tile.ico:SetPoint("CENTER", 0, 1)
+    tile.ico:SetTexture(prof.icon)
+    tile.ico:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+
+    tile.cnt = setShadow(ns.Fonts:String(tile, "OVERLAY", "DisableSmall"))
+    tile.cnt:SetPoint("BOTTOMRIGHT", -2, 1)
+    tile.cnt:SetTextColor(unpack(COLOR.green))
+
+    tile.lbl = setShadow(ns.Fonts:String(tile, "OVERLAY", "DisableSmall"))
+    tile.lbl:Hide()
+
+    tile.pbkProfKey = prof.key
+    tile:SetScript("OnEnter", function(selfBtn)
+      Panel[opts.hoverField] = selfBtn.pbkProfKey
+      opts.updateBanner(selfBtn.pbkProfKey)
+      if GameTooltip and not ns.Compat.IsGamepadMode() then
+        local pName = ns.L(prof.labelKey)
+        local cntMap = ns.Engine[opts.countMapKey]
+        local cnt = (cntMap and cntMap[prof.key]) or 0
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+        GameTooltip:SetText(pName, unpack(opts.tipTitleColor))
+        GameTooltip:AddLine(ns.L(opts.countFmtKey, cnt), unpack(opts.tipCountColor))
+        local tipHint = ns.bankOpen and (ns.Compat.ShouldShowGamepadHints()
+          and ns.L(opts.hintPadKey, ns.Compat.KeyGlyph("PAD1", 15), pName)
+          or ns.L(opts.hintMkbKey, pName)) or ns.L(opts.offlineHintKey)
+        GameTooltip:AddLine(tipHint, 0.85, 0.82, 0.74, true)
+        GameTooltip:Show()
+      end
+      if type(selfBtn.SetBackdropBorderColor) == "function" then
+        selfBtn:SetBackdropBorderColor(unpack(opts.hoverBorderColor))
+      end
+    end)
+    tile:SetScript("OnLeave", function(selfBtn)
+      if Panel[opts.hoverField] == selfBtn.pbkProfKey then Panel[opts.hoverField] = nil end
+      if GameTooltip then GameTooltip:Hide() end
+      if type(selfBtn.SetBackdropBorderColor) == "function" and selfBtn.pbkBaseBd then
+        selfBtn:SetBackdropBorderColor(unpack(selfBtn.pbkBaseBd))
+      end
+    end)
+    tile:SetScript("OnMouseDown", function()
+      if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+    end)
+    tile:SetScript("OnClick", function(selfBtn)
+      ns.Engine:StartBatch(opts.batchMode, selfBtn.pbkProfKey)
+    end)
+    tiles[i] = tile
+  end
+  return tiles
+end
+
+local function updateProfTiles(tiles, counts, isWithdraw)
+  if not tiles then return end
+  local emptyBg = (ns.Compat and ns.Compat.GetThemeColor and ns.Compat.GetThemeColor("emptyBg")) or COLOR.emptyBg
+  local emptyBd = (ns.Compat and ns.Compat.GetThemeColor and ns.Compat.GetThemeColor("emptyBd")) or COLOR.emptyBd
+  local rowBg = (ns.Compat and ns.Compat.GetThemeColor and ns.Compat.GetThemeColor("rowBg")) or COLOR.rowBg
+  local hotBd = (ns.Compat and ns.Compat.GetThemeColor and ns.Compat.GetThemeColor("hotBd")) or COLOR.hotBd
+  local isDark = ns.Compat and ns.Compat.IsDarkTheme and ns.Compat.IsDarkTheme()
+  for _, tile in ipairs(tiles) do
+    local prof = ns.PROFESSION_BY_KEY[tile.pbkProfKey]
+    if prof then
+      local cnt = (counts and counts[prof.key]) or 0
+      local active = cnt > 0 and ns.bankOpen
+      tile.pbkDimmed = not active
+      tile.pbkSkipPad = not active
+      tile.cnt:SetText(cnt > 0 and tostring(cnt) or "")
+      if type(tile.ico.SetDesaturated) == "function" then tile.ico:SetDesaturated(not active) end
+      if active then
+        if isWithdraw then
+          local wb = tile._withBg or {}
+          tile._withBg = wb
+          if isDark then
+            wb[1] = rowBg[1] * 0.65
+            wb[2] = math.min(1, rowBg[2] * 1.25 + 0.08)
+            wb[3] = rowBg[3] * 0.65
+            wb[4] = rowBg[4] or 0.96
+          else
+            wb[1] = 0.11
+            wb[2] = 0.21
+            wb[3] = 0.12
+            wb[4] = rowBg[4] or 0.96
+          end
+          tile.pbkBaseBg = wb
+          tile.pbkBaseBd = COLOR.green
+        else
+          tile.pbkBaseBg = rowBg
+          tile.pbkBaseBd = hotBd
+        end
+      else
+        tile.pbkBaseBg = emptyBg
+        tile.pbkBaseBd = emptyBd
+      end
+      tile:SetAlpha(active and 1.0 or 0.72)
+      if type(tile.SetBackdropColor) == "function" then
+        tile:SetBackdropColor(unpack(tile.pbkBaseBg))
+        tile:SetBackdropBorderColor(unpack(tile.pbkBaseBd))
+      end
+    end
+  end
 end
 
 local function updateProfBanner(profKey)
@@ -1727,7 +2035,8 @@ local function buildDepositPanes(leftPane, rightPane)
   pager.label:SetPoint("CENTER", 0, 0)
   ui.pager = pager
 
-  -- RIGHT: Quick Deposit Categories (2x2) + Deposit by Profession (3x3) + Banner + Warband Gold / Restack
+  -- RIGHT: Container Target Strip + Quick Deposit Categories (2x2) + Deposit by Profession (3x3) + Banner + Warband Gold / Restack
+  buildContainerTargetStrip(rightPane, false)
   rightPane.catHead = makeSection(rightPane, ns.L("secQuickDeposit"))
   local catDefs = {
     { labelKey = "depTrade",  tipKey = "depTradeTip",  icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", mode = "deposit_trade" },
@@ -1748,64 +2057,19 @@ local function buildDepositPanes(leftPane, rightPane)
   end
 
   rightPane.profHead = makeSection(rightPane, ns.L("secDepByProf"))
-  rightPane.profTiles = {}
-  for i, prof in ipairs(ns.PROFESSIONS) do
-    local okT, tile = pcall(CreateFrame, "Button", nil, rightPane, "BackdropTemplate")
-    if not okT or type(tile) ~= "table" then tile = CreateFrame("Button", nil, rightPane) end
-    tile:SetSize(39, 34)
-    if type(tile.SetBackdrop) == "function" then
-      tile:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-      tile:SetBackdropColor(unpack(COLOR.rowBg))
-      tile:SetBackdropBorderColor(unpack(COLOR.rowBd))
-    end
-    tile.ico = tile:CreateTexture(nil, "ARTWORK")
-    tile.ico:SetSize(20, 20)
-    tile.ico:SetPoint("CENTER", 0, 1)
-    tile.ico:SetTexture(prof.icon)
-    tile.ico:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-
-    tile.cnt = setShadow(ns.Fonts:String(tile, "OVERLAY", "DisableSmall"))
-    tile.cnt:SetPoint("BOTTOMRIGHT", -2, 1)
-    tile.cnt:SetTextColor(unpack(COLOR.green))
-
-    tile.lbl = setShadow(ns.Fonts:String(tile, "OVERLAY", "DisableSmall"))
-    tile.lbl:Hide()
-
-    tile.pbkProfKey = prof.key
-    tile:SetScript("OnEnter", function(selfBtn)
-      Panel.hoveredProf = selfBtn.pbkProfKey
-      updateProfBanner(selfBtn.pbkProfKey)
-      if GameTooltip and not ns.Compat.IsGamepadMode() then
-        local pName = ns.L(prof.labelKey)
-        local cnt = (ns.Engine.profCounts and ns.Engine.profCounts[prof.key]) or 0
-        GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
-        GameTooltip:SetText(pName, 1, 0.85, 0.30)
-        GameTooltip:AddLine(ns.L("depProfCount", cnt), 0.45, 0.94, 0.50)
-        local tipHint = ns.bankOpen and (ns.Compat.ShouldShowGamepadHints()
-          and ns.L("depProfHintPad", ns.Compat.KeyGlyph("PAD1", 15), pName)
-          or ns.L("depProfHintMKB", pName)) or ns.L("depOfflineHint")
-        GameTooltip:AddLine(tipHint, 0.85, 0.82, 0.74, true)
-        GameTooltip:Show()
-      end
-      if type(selfBtn.SetBackdropBorderColor) == "function" then
-        selfBtn:SetBackdropBorderColor(1, 0.85, 0.30, 1)
-      end
-    end)
-    tile:SetScript("OnLeave", function(selfBtn)
-      if Panel.hoveredProf == selfBtn.pbkProfKey then Panel.hoveredProf = nil end
-      if GameTooltip then GameTooltip:Hide() end
-      if type(selfBtn.SetBackdropBorderColor) == "function" and selfBtn.pbkBaseBd then
-        selfBtn:SetBackdropBorderColor(unpack(selfBtn.pbkBaseBd))
-      end
-    end)
-    tile:SetScript("OnMouseDown", function()
-      if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
-    end)
-    tile:SetScript("OnClick", function(selfBtn)
-      ns.Engine:StartBatch("deposit_prof", selfBtn.pbkProfKey)
-    end)
-    rightPane.profTiles[i] = tile
-  end
+  rightPane.profTiles = buildProfTiles(rightPane, {
+    hoverField = "hoveredProf",
+    updateBanner = updateProfBanner,
+    countMapKey = "profCounts",
+    batchMode = "deposit_prof",
+    tipTitleColor = { 1, 0.85, 0.30 },
+    tipCountColor = { 0.45, 0.94, 0.50 },
+    countFmtKey = "depProfCount",
+    hintPadKey = "depProfHintPad",
+    hintMkbKey = "depProfHintMKB",
+    offlineHintKey = "depOfflineHint",
+    hoverBorderColor = { 1, 0.85, 0.30, 1 },
+  })
 
   local okB, banner = pcall(CreateFrame, "Frame", nil, rightPane, "BackdropTemplate")
   if not okB or type(banner) ~= "table" then banner = CreateFrame("Frame", nil, rightPane) end
@@ -1971,7 +2235,8 @@ local function buildWithdrawPanes(leftPane, rightPane)
   pager.label:SetPoint("CENTER", 0, 0)
   ui.pager = pager
 
-  -- RIGHT: Quick Withdraw by Category (4 icons) + Withdraw by Profession (3x3) + Banner + Quick Pull
+  -- RIGHT: Container Target Strip + Quick Withdraw by Category (4 icons) + Withdraw by Profession (3x3) + Banner + Quick Pull
+  buildContainerTargetStrip(rightPane, true)
   rightPane.catHead = makeSection(rightPane, ns.L("secQuickWithdraw"))
   local catDefs = {
     { labelKey = "withTrade",  tipKey = "withTradeTip",  icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", mode = "withdraw_trade",      cntKey = "trade" },
@@ -1993,61 +2258,19 @@ local function buildWithdrawPanes(leftPane, rightPane)
   end
 
   rightPane.profHead = makeSection(rightPane, ns.L("secWithByProf"))
-  rightPane.profTiles = {}
-  for i, prof in ipairs(ns.PROFESSIONS) do
-    local okT, tile = pcall(CreateFrame, "Button", nil, rightPane, "BackdropTemplate")
-    if not okT or type(tile) ~= "table" then tile = CreateFrame("Button", nil, rightPane) end
-    tile:SetSize(39, 34)
-    if type(tile.SetBackdrop) == "function" then
-      tile:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-      tile:SetBackdropColor(unpack(COLOR.rowBg))
-      tile:SetBackdropBorderColor(unpack(COLOR.rowBd))
-    end
-    tile.ico = tile:CreateTexture(nil, "ARTWORK")
-    tile.ico:SetSize(20, 20)
-    tile.ico:SetPoint("CENTER", 0, 1)
-    tile.ico:SetTexture(prof.icon)
-    tile.ico:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-
-    tile.cnt = setShadow(ns.Fonts:String(tile, "OVERLAY", "DisableSmall"))
-    tile.cnt:SetPoint("BOTTOMRIGHT", -2, 1)
-    tile.cnt:SetTextColor(unpack(COLOR.green))
-
-    tile.pbkProfKey = prof.key
-    tile:SetScript("OnEnter", function(selfBtn)
-      Panel.hoveredWithProf = selfBtn.pbkProfKey
-      updateWithProfBanner(selfBtn.pbkProfKey)
-      if GameTooltip and not ns.Compat.IsGamepadMode() then
-        local pName = ns.L(prof.labelKey)
-        local cnt = (ns.Engine.bankProfCounts and ns.Engine.bankProfCounts[prof.key]) or 0
-        GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
-        GameTooltip:SetText(pName, 0.43, 0.95, 0.51)
-        GameTooltip:AddLine(ns.L("withProfCount", cnt), 1, 0.85, 0.30)
-        local tipHint = ns.bankOpen and (ns.Compat.ShouldShowGamepadHints()
-          and ns.L("withProfHintPad", ns.Compat.KeyGlyph("PAD1", 15), pName)
-          or ns.L("withProfHintMKB", pName)) or ns.L("withOfflineHint")
-        GameTooltip:AddLine(tipHint, 0.85, 0.82, 0.74, true)
-        GameTooltip:Show()
-      end
-      if type(selfBtn.SetBackdropBorderColor) == "function" then
-        selfBtn:SetBackdropBorderColor(0.36, 0.92, 0.42, 1)
-      end
-    end)
-    tile:SetScript("OnLeave", function(selfBtn)
-      if Panel.hoveredWithProf == selfBtn.pbkProfKey then Panel.hoveredWithProf = nil end
-      if GameTooltip then GameTooltip:Hide() end
-      if type(selfBtn.SetBackdropBorderColor) == "function" and selfBtn.pbkBaseBd then
-        selfBtn:SetBackdropBorderColor(unpack(selfBtn.pbkBaseBd))
-      end
-    end)
-    tile:SetScript("OnMouseDown", function()
-      if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
-    end)
-    tile:SetScript("OnClick", function(selfBtn)
-      ns.Engine:StartBatch("withdraw_prof", selfBtn.pbkProfKey)
-    end)
-    rightPane.profTiles[i] = tile
-  end
+  rightPane.profTiles = buildProfTiles(rightPane, {
+    hoverField = "hoveredWithProf",
+    updateBanner = updateWithProfBanner,
+    countMapKey = "bankProfCounts",
+    batchMode = "withdraw_prof",
+    tipTitleColor = { 0.43, 0.95, 0.51 },
+    tipCountColor = { 1, 0.85, 0.30 },
+    countFmtKey = "withProfCount",
+    hintPadKey = "withProfHintPad",
+    hintMkbKey = "withProfHintMKB",
+    offlineHintKey = "withOfflineHint",
+    hoverBorderColor = { 0.36, 0.92, 0.42, 1 },
+  })
 
   local okB, banner = pcall(CreateFrame, "Frame", nil, rightPane, "BackdropTemplate")
   if not okB or type(banner) ~= "table" then banner = CreateFrame("Frame", nil, rightPane) end
@@ -2139,7 +2362,7 @@ local function layoutFilterChecks(bar, checks, maxW)
   for _, chk in ipairs(checks) do
     if chk and chk:IsShown() then
       shownAny = true
-      local w = chk:GetWidth() or 60
+      local w = posDim(chk:GetWidth(), 60)
       if x > 0 and (x + w) > maxW then
         x = 0
         y = y + rowH
@@ -2154,6 +2377,51 @@ local function layoutFilterChecks(bar, checks, maxW)
   bar:SetHeight(math.max(1, h))
   bar:SetShown(shownAny)
   return h
+end
+
+local CORNER_TRI_TEX = "Interface\\AddOns\\PadBank\\Media\\CornerTri.tga"
+local LEGEND_CORNERS = {
+  { src = "bag",  corner = "TOPLEFT",    tc = { 0, 1, 0, 1 }, key = "chkSearchBags" },
+  { src = "bank", corner = "TOPRIGHT",   tc = { 1, 0, 0, 1 }, key = "srcBank" },
+  { src = "mail", corner = "BOTTOMLEFT", tc = { 0, 1, 1, 0 }, key = "chkSearchMail" },
+}
+
+local function makeSourceLegend(parent)
+  local leg = CreateFrame("Frame", nil, parent)
+  leg:SetHeight(14)
+  leg.pbkSkipPad = true
+  leg.items = {}
+  for i, spec in ipairs(LEGEND_CORNERS) do
+    local box = CreateFrame("Frame", nil, leg)
+    box:SetSize(9, 9)
+    local bg = box:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.10, 0.08, 0.05, 0.90)
+    local tri = box:CreateTexture(nil, "ARTWORK")
+    tri:SetSize(8, 8)
+    tri:SetPoint(spec.corner, box, spec.corner, 0, 0)
+    tri:SetTexture(CORNER_TRI_TEX)
+    tri:SetTexCoord(unpack(spec.tc))
+    local col = (ns.Compat and ns.Compat.SOURCE_COLORS and ns.Compat.SOURCE_COLORS[spec.src]) or { 1, 1, 1, 1 }
+    tri:SetVertexColor(col[1], col[2], col[3], 1)
+    local txt = ns.Fonts:Ink(leg, "OVERLAY", "DisableSmall")
+    txt:SetPoint("LEFT", box, "RIGHT", 2, 0)
+    txt:SetText(ns.L(spec.key))
+    leg.items[i] = { box = box, txt = txt, key = spec.key }
+  end
+  function leg:UpdateLayout()
+    local x = 0
+    for i, item in ipairs(self.items) do
+      item.txt:SetText(ns.L(item.key))
+      item.box:ClearAllPoints()
+      item.box:SetPoint("LEFT", self, "LEFT", x, 0)
+      local tw = (type(item.txt.GetStringWidth) == "function" and item.txt:GetStringWidth()) or (#tostring(item.txt:GetText() or "") * 5)
+      x = x + 9 + 2 + math.ceil(tw) + (i < #self.items and 7 or 0)
+    end
+    self:SetWidth(math.max(60, x))
+  end
+  leg:UpdateLayout()
+  return leg
 end
 
 local function buildAltsPanes(leftPane, rightPane)
@@ -2177,6 +2445,9 @@ local function buildAltsPanes(leftPane, rightPane)
   for i = 1, ALTS_PER_PAGE do
     local r = makeSolidRow(listBox, 44, 30, "Interface\\Icons\\INV_Box_01", function(selfBtn)
       if selfBtn.pbkAltData then
+        Panel._lastAltRowIdx = i
+        Panel._lastAltKey = selfBtn.pbkAltData.isUnified and "__unified__"
+          or (selfBtn.pbkAltData.isWarband and "__warband__" or selfBtn.pbkAltData.name)
         Panel.selectedAlt = selfBtn.pbkAltData
         Panel.altUnifyChars = (selfBtn.pbkAltData.isUnified == true)
         Panel.altViewPage = 1
@@ -2230,16 +2501,32 @@ local function buildAltsPanes(leftPane, rightPane)
   altView:Hide()
   ui.altView = altView
 
-  altView.backBtn = makeWoWButton(altView, 90, 22, ns.L("btnBack"), function()
-    Panel.selectedAlt = nil
-    Panel.altUnifyChars = false
-    ns.Compat.PlaySound("click")
-    ns.Gamepad:ClearSelection()
-    Panel:LayoutPanes()
-    Panel:Refresh()
-    Panel:SelectInitialNode()
+  local okBan, banner = pcall(CreateFrame, "Frame", nil, altView, "BackdropTemplate")
+  if not okBan or type(banner) ~= "table" then banner = CreateFrame("Frame", nil, altView) end
+  banner:SetHeight(28)
+  banner:SetPoint("TOPLEFT", altView, "TOPLEFT", 0, 0)
+  banner:SetPoint("TOPRIGHT", altView, "TOPRIGHT", 0, 0)
+  if type(banner.SetBackdrop) == "function" then
+    banner:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    banner:SetBackdropColor(unpack(COLOR.barBg))
+    banner:SetBackdropBorderColor(unpack(COLOR.barBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(banner, "barBg", "barBd")
+    end
+  end
+  altView.banner = banner
+
+  altView.backBtn = makeWoWButton(banner, 84, 22, ns.L("btnBack"), function()
+    Panel:ExitAltView()
   end)
-  altView.backBtn:SetPoint("TOPLEFT", 0, 0)
+  altView.backBtn:SetPoint("LEFT", banner, "LEFT", 4, 0)
+
+  altView.title = setShadow(ns.Fonts:String(banner, "OVERLAY", "NormalSmall"))
+  altView.title:SetPoint("LEFT", altView.backBtn, "RIGHT", 8, 0)
+  altView.title:SetPoint("RIGHT", banner, "RIGHT", -8, 0)
+  altView.title:SetJustifyH("LEFT")
+  altView.title:SetMaxLines(1)
+  altView.title:SetWordWrap(false)
 
   local vBox, vEdit = makeSearchBox(altView, ns.L("searchPlaceholder"), function(txt)
     Panel.altViewSearch = txt
@@ -2247,14 +2534,14 @@ local function buildAltsPanes(leftPane, rightPane)
     Panel:Refresh()
   end)
   vBox:SetHeight(22)
-  vBox:SetPoint("TOPLEFT", altView.backBtn, "TOPRIGHT", 6, 0)
-  vBox:SetPoint("TOPRIGHT", altView, "TOPRIGHT", 0, 0)
+  vBox:SetPoint("TOPLEFT", banner, "BOTTOMLEFT", 0, -4)
+  vBox:SetPoint("TOPRIGHT", banner, "BOTTOMRIGHT", 0, -4)
   ui.altViewSearchBox = vBox
   ui.altViewEdit = vEdit
 
   local altFilterBar = CreateFrame("Frame", nil, altView)
-  altFilterBar:SetPoint("TOPLEFT", altView, "TOPLEFT", 0, -25)
-  altFilterBar:SetPoint("TOPRIGHT", altView, "TOPRIGHT", 0, -25)
+  altFilterBar:SetPoint("TOPLEFT", vBox, "BOTTOMLEFT", 0, -4)
+  altFilterBar:SetPoint("TOPRIGHT", vBox, "BOTTOMRIGHT", 0, -4)
   altFilterBar:SetHeight(19)
   altView.filterBar = altFilterBar
 
@@ -2270,12 +2557,8 @@ local function buildAltsPanes(leftPane, rightPane)
   end, "mail")
   altView.filterChecks = { altView.chkBags, altView.chkMail }
 
-  altView.title = ns.Fonts:Ink(altView, "OVERLAY", "NormalSmall")
-  altView.title:SetPoint("TOPLEFT", altFilterBar, "BOTTOMLEFT", 2, -2)
-  altView.title:SetPoint("TOPRIGHT", altFilterBar, "BOTTOMRIGHT", -2, -2)
-  altView.title:SetJustifyH("LEFT")
-  altView.title:SetMaxLines(1)
-  altView.title:SetWordWrap(false)
+  altView.legend = makeSourceLegend(altFilterBar)
+  altView.legend:SetPoint("TOPRIGHT", altFilterBar, "TOPRIGHT", 0, -2)
 
   altView.slots = {}
   for i = 1, 64 do -- dynamic responsive cached slots grid
@@ -2385,6 +2668,9 @@ local function buildAltsPanes(leftPane, rightPane)
   end)
   rightPane.filterChecks = { rightPane.chkBanks, rightPane.chkBags, rightPane.chkMail, rightPane.chkUnify }
 
+  rightPane.legendBar = makeSourceLegend(rightPane)
+  rightPane.legendBar:SetPoint("TOPLEFT", rFilterBar, "BOTTOMLEFT", 2, -2)
+
   rightPane.rows = {}
   for i = 1, SEARCH_RESULTS_PER_PAGE do
     local r = makeSolidRow(rightPane, 38, 26, "Interface\\Icons\\INV_Misc_QuestionMark", function(selfBtn)
@@ -2393,8 +2679,8 @@ local function buildAltsPanes(leftPane, rightPane)
       end
     end)
     ns.Compat.AttachSourceBadges(r.slot)
-    r:SetPoint("TOPLEFT", rFilterBar, "BOTTOMLEFT", 0, -(4 + (i - 1) * 40))
-    r:SetPoint("TOPRIGHT", rFilterBar, "BOTTOMRIGHT", 0, -(4 + (i - 1) * 40))
+    r:SetPoint("TOPLEFT", rightPane.legendBar, "BOTTOMLEFT", -2, -(4 + (i - 1) * 40))
+    r:SetPoint("TOPRIGHT", rFilterBar, "BOTTOMRIGHT", 0, -(20 + (i - 1) * 40))
     r:HookScript("OnEnter", function(selfBtn)
       if GameTooltip and (selfBtn.pbkLink or selfBtn.pbkEntry) then
         GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
@@ -2412,8 +2698,8 @@ local function buildAltsPanes(leftPane, rightPane)
   end
 
   rightPane.hintText = ns.Fonts:Ink(rightPane, "OVERLAY", "HighlightSmall")
-  rightPane.hintText:SetPoint("TOPLEFT", rFilterBar, "BOTTOMLEFT", 4, -10)
-  rightPane.hintText:SetPoint("TOPRIGHT", rFilterBar, "BOTTOMRIGHT", -4, -10)
+  rightPane.hintText:SetPoint("TOPLEFT", rightPane.legendBar, "BOTTOMLEFT", 2, -10)
+  rightPane.hintText:SetPoint("TOPRIGHT", rFilterBar, "BOTTOMRIGHT", -4, -26)
   rightPane.hintText:SetWordWrap(true)
 
   local spager = CreateFrame("Frame", nil, rightPane)
@@ -2507,11 +2793,72 @@ function Panel:LayoutVaultToolbar(hasWarband, showBuy, withdrawN)
   ui.searchBox:SetPoint("TOPRIGHT", catAnchor, "TOPLEFT", rightOffset, 0)
 end
 
+function Panel:UpdateVaultScrollThumb()
+  local vui = self.vaultUI
+  if not vui or not vui.scrollFrame or not vui.scrollTrack then return end
+  local sf = vui.scrollFrame
+  local track = vui.scrollTrack
+  local maxS = sf.pbkMaxScroll or 0
+  if maxS <= 0 then
+    track:Hide()
+    return
+  end
+  track:Show()
+  local viewH = sf.pbkViewH or posDim(sf:GetHeight(), 300)
+  local contentH = viewH + maxS
+  local trackH = math.max(24, posDim(track:GetHeight(), viewH) - 4)
+  local thumbH = math.max(20, math.floor(trackH * (viewH / contentH)))
+  local cur = math.max(0, math.min(maxS, sf:GetVerticalScroll() or 0))
+  local offset = (maxS > 0) and math.floor((cur / maxS) * (trackH - thumbH)) or 0
+  track.thumb:SetHeight(thumbH)
+  track.thumb:ClearAllPoints()
+  track.thumb:SetPoint("TOP", track, "TOP", 0, -offset)
+end
+
+function Panel:ScrollVaultBy(deltaPx)
+  local vui = self.vaultUI
+  if not vui or not vui.scrollFrame then return end
+  local sf = vui.scrollFrame
+  local maxS = sf.pbkMaxScroll or 0
+  if maxS <= 0 then return end
+  local cur = sf:GetVerticalScroll() or 0
+  local nextS = math.max(0, math.min(maxS, cur + (deltaPx or 0)))
+  if nextS ~= cur then
+    sf:SetVerticalScroll(nextS)
+    self:UpdateVaultScrollThumb()
+  end
+end
+
+function Panel:EnsureVaultNodeVisible(node)
+  if self.activeTab ~= "vault" or not node or not node.pbkBankSlot then return end
+  local vui = self.vaultUI
+  local sf = vui and vui.scrollFrame
+  if not sf or (sf.pbkMaxScroll or 0) <= 0 then return end
+  local sfTop = type(sf.GetTop) == "function" and sf:GetTop() or nil
+  local sfBot = type(sf.GetBottom) == "function" and sf:GetBottom() or nil
+  local nTop = type(node.GetTop) == "function" and node:GetTop() or nil
+  local nBot = type(node.GetBottom) == "function" and node:GetBottom() or nil
+  if not (sfTop and sfBot and nTop and nBot) then return end
+  local maxS = sf.pbkMaxScroll or 0
+  local cur = sf:GetVerticalScroll() or 0
+  local pad = 4
+  if nTop > (sfTop - pad) then
+    local nextS = math.max(0, cur - (nTop - (sfTop - pad)))
+    if vui.slots and node == vui.slots[1] then nextS = 0 end
+    sf:SetVerticalScroll(nextS)
+    self:UpdateVaultScrollThumb()
+  elseif nBot < (sfBot + pad) then
+    local nextS = math.min(maxS, cur + ((sfBot + pad) - nBot))
+    sf:SetVerticalScroll(nextS)
+    self:UpdateVaultScrollThumb()
+  end
+end
+
 function Panel:ComputeStableSize(fullCapacity, groupedH)
   local cols = math.max(10, math.min(18, tonumber(ns.db and ns.db.bankCols) or 14))
   local slotSz = math.max(30, math.min(46, tonumber(ns.db and ns.db.slotSize) or 36))
   local gap = 4
-  local topOffset = 2 -- toolbar now lives in self.topBar beside the portrait!
+  local topOffset = (self._showVaultTabBar == true) and 28 or 2
   local footerReserve = 52
   local maxGridH = 520
 
@@ -2529,19 +2876,20 @@ function Panel:ComputeStableSize(fullCapacity, groupedH)
     slotSz = slotSz - 2
     estH = tonumber(groupedH) or (rows * slotSz + (rows - 1) * gap + (useGrouped and 96 or 0))
   end
+  estH = math.min(maxGridH, estH)
 
   local totalW = slotSz * cols + gap * (cols - 1)
   local innerW = math.max(584, totalW + 8)
   local innerH = math.max(388, topOffset + estH + footerReserve)
   local winW = innerW + 36 -- min 620 px, constant across ALL 5 tabs & ALL filters!
-  local winH = innerH + 124 -- min 512 px, constant across ALL 5 tabs & ALL filters!
+  local winH = innerH + 124 -- min 512 px, capped for ScrollFrame on 5-8 tab Retail vaults!
   return winW, winH, cols, slotSz
 end
 
 function Panel:LayoutPanes(slotCount, groups)
   if not self.frame or not self.vaultHero or not self.vaultUI then return end
   local gap = 4
-  local topOffset = 2 -- toolbar now lives in self.topBar beside the portrait!
+  local topOffset = (self._showVaultTabBar == true) and 28 or 2
   local footerReserve = 52
   local maxGridH = 520
   local headerH = 18
@@ -2573,10 +2921,10 @@ function Panel:LayoutPanes(slotCount, groups)
     measuredGroupH = calcGroupedH(cols, slotSz)
   end
 
-  local cfgSig = string.format("%s:%d:%d:%d:%s",
+  local cfgSig = string.format("%s:%d:%d:%d:%s:%s",
     tostring(ns.Engine.vaultType or "character"), fullCap,
     tonumber(ns.db and ns.db.bankCols) or 14, tonumber(ns.db and ns.db.slotSize) or 36,
-    tostring(ns.db and ns.db.groupByCategory == true))
+    tostring(ns.db and ns.db.groupByCategory == true), tostring(self._showVaultTabBar == true))
 
   if self.stableCfgSig ~= cfgSig or not self.stableWinW then
     local w, h, c, sz = self:ComputeStableSize(fullCap, isUnfilteredAll and measuredGroupH or nil)
@@ -2586,7 +2934,7 @@ function Panel:LayoutPanes(slotCount, groups)
     self.stableCols = c
     self.stableSlotSz = sz
   elseif isUnfilteredAll and measuredGroupH then
-    local needH = math.max(512, topOffset + measuredGroupH + footerReserve + 124)
+    local needH = math.max(512, topOffset + math.min(maxGridH, measuredGroupH) + footerReserve + 124)
     if needH > self.stableWinH then self.stableWinH = needH end
     self.stableCols = cols
     self.stableSlotSz = slotSz
@@ -2603,20 +2951,49 @@ function Panel:LayoutPanes(slotCount, groups)
     pcall(self.focusGlow.OnBackdropSizeChanged, self.focusGlow)
   end
 
-  -- Vault Grid (constant frame size — ZERO jump when switching categories or tabs!)
+  -- Vault Grid inside ScrollFrame (constant viewport size — ZERO jump, scrolls smoothly for 5-8 tab Retail vaults!)
   if (self.activeTab or "vault") == "vault" then
     local vui = self.vaultUI
+    if vui.tabBar then
+      vui.tabBar:ClearAllPoints()
+      vui.tabBar:SetPoint("TOPLEFT", self.vaultHero, "TOPLEFT", 0, 0)
+      vui.tabBar:SetPoint("TOPRIGHT", self.vaultHero, "TOPRIGHT", 0, 0)
+      vui.tabBar:SetHeight(24)
+      vui.tabBar:SetShown(self._showVaultTabBar == true)
+    end
+    if vui.scrollFrame then
+      vui.scrollFrame:ClearAllPoints()
+      vui.scrollFrame:SetPoint("TOPLEFT", self.vaultHero, "TOPLEFT", 0, -topOffset)
+      vui.scrollFrame:SetPoint("BOTTOMRIGHT", vui.footer, "TOPRIGHT", 0, 6)
+    end
+    local slotParent = vui.scrollChild or self.vaultHero
     local count = tonumber(slotCount) or self.lastVaultSlotCount or 56
     if count < 1 then count = 1 end
     self.lastVaultSlotCount = count
 
     while #vui.slots < count do
-      vui.slots[#vui.slots + 1] = createBankSlotButton(self.vaultHero)
+      vui.slots[#vui.slots + 1] = createBankSlotButton(slotParent)
     end
 
+    local viewH = math.max(100, (winH - 124) - topOffset - footerReserve)
+    local contentH = 0
+    if useGroups then
+      for gi, g in ipairs(groups) do
+        if gi > 1 then contentH = contentH + groupGap end
+        contentH = contentH + headerH
+        local gRows = math.max(1, math.ceil(#g.items / cols))
+        contentH = contentH + gRows * slotSz + (gRows - 1) * gap
+      end
+    else
+      local gridRows = math.max(1, math.ceil(count / cols))
+      contentH = gridRows * slotSz + (gridRows - 1) * gap
+    end
+
+    local needsScroll = contentH > viewH
+    local availW = innerW - (needsScroll and 10 or 0)
     local totalW = slotSz * cols + gap * (cols - 1)
-    local startX = math.max(0, math.floor((innerW - totalW) / 2))
-    local startY = topOffset
+    local startX = math.max(0, math.floor((availW - totalW) / 2))
+    local startY = 0
 
     if useGroups then
       local curY = startY
@@ -2627,7 +3004,7 @@ function Panel:LayoutPanes(slotCount, groups)
         if hdr then
           hdr:ClearAllPoints()
           hdr:SetSize(totalW, 16)
-          hdr:SetPoint("TOPLEFT", self.vaultHero, "TOPLEFT", startX, -curY)
+          hdr:SetPoint("TOPLEFT", slotParent, "TOPLEFT", startX, -curY)
           local ico = g.icon and (ns.Compat.IconMarkup(g.icon, 13) .. " ") or ""
           hdr.label:SetText(string.format("%s%s (%d)", ico, ns.L(g.labelKey), #g.items))
           hdr:Show()
@@ -2641,7 +3018,7 @@ function Panel:LayoutPanes(slotCount, groups)
           local s = vui.slots[slotIdx]
           s:ClearAllPoints()
           s:SetSize(slotSz, slotSz)
-          s:SetPoint("TOPLEFT", self.vaultHero, "TOPLEFT", startX + col * (slotSz + gap), -(curY + row * (slotSz + gap)))
+          s:SetPoint("TOPLEFT", slotParent, "TOPLEFT", startX + col * (slotSz + gap), -(curY + row * (slotSz + gap)))
           s:Show()
         end
         curY = curY + gRows * slotSz + (gRows - 1) * gap
@@ -2665,7 +3042,7 @@ function Panel:LayoutPanes(slotCount, groups)
           local row = math.floor((i - 1) / cols)
           s:ClearAllPoints()
           s:SetSize(slotSz, slotSz)
-          s:SetPoint("TOPLEFT", self.vaultHero, "TOPLEFT", startX + col * (slotSz + gap), -(startY + row * (slotSz + gap)))
+          s:SetPoint("TOPLEFT", slotParent, "TOPLEFT", startX + col * (slotSz + gap), -(startY + row * (slotSz + gap)))
           s:Show()
         else
           s.pbkRec = nil
@@ -2674,6 +3051,20 @@ function Panel:LayoutPanes(slotCount, groups)
         end
       end
     end
+
+    if vui.scrollFrame and vui.scrollChild then
+      vui.scrollChild:SetSize(availW, math.max(viewH, contentH))
+      local maxScroll = math.max(0, contentH - viewH)
+      vui.scrollFrame.pbkViewH = viewH
+      vui.scrollFrame.pbkMaxScroll = maxScroll
+      vui.scrollFrame.pbkScrollStep = math.max(28, slotSz + gap)
+      local curScroll = math.max(0, math.min(maxScroll, vui.scrollFrame:GetVerticalScroll() or 0))
+      vui.scrollFrame:SetVerticalScroll(curScroll)
+      if type(vui.scrollFrame.UpdateScrollChildRect) == "function" then
+        vui.scrollFrame:UpdateScrollChildRect()
+      end
+      self:UpdateVaultScrollThumb()
+    end
     return innerW
   end
 
@@ -2681,7 +3072,7 @@ function Panel:LayoutPanes(slotCount, groups)
   -- Deposit & Withdraw use TRANSFER_RIGHT_W (228px) and Alts uses ALTS_RIGHT_W (248px) so every
   -- left item grid fits cleanly inside leftOuter with zero overflow at any window width!
   local activeTab = self.activeTab or "vault"
-  local isTransferTab = (activeTab == "deposit" or activeTab == "withdraw")
+  local isTransferTab = (activeTab == "transfer")
   local activeRightW = isTransferTab and TRANSFER_RIGHT_W or (activeTab == "alts" and ALTS_RIGHT_W or RIGHT_PANE_W)
   if self.leftOuter then
     self.leftOuter:ClearAllPoints()
@@ -2712,9 +3103,17 @@ function Panel:LayoutPanes(slotCount, groups)
   local function layoutTransferRight(rp)
     if not rp then return end
     local rw = transferRW
+    if rp.targetStrip then
+      rp.targetStrip:ClearAllPoints()
+      rp.targetStrip:SetPoint("TOPLEFT", rp, "TOPLEFT", 0, 0)
+      rp.targetStrip:SetPoint("TOPRIGHT", rp, "TOPRIGHT", 0, 0)
+      rp.targetStrip:SetHeight(22)
+      layoutContainerTargetStrip(rp, rw)
+    end
+    local catTopY = rp.targetStrip and -28 or 0
     rp.catHead:ClearAllPoints()
-    rp.catHead:SetPoint("TOPLEFT", rp, "TOPLEFT", 0, 0)
-    rp.catHead:SetPoint("TOPRIGHT", rp, "TOPRIGHT", 0, 0)
+    rp.catHead:SetPoint("TOPLEFT", rp, "TOPLEFT", 0, catTopY)
+    rp.catHead:SetPoint("TOPRIGHT", rp, "TOPRIGHT", 0, catTopY)
 
     local aGapX = 4
     local cCount = #rp.catBtns
@@ -2726,7 +3125,7 @@ function Panel:LayoutPanes(slotCount, groups)
       b:SetPoint("TOPLEFT", rp.catHead, "BOTTOMLEFT", (i - 1) * (cW + aGapX), -4)
     end
 
-    local profTopY = -(15 + 4 + 26 + 8)
+    local profTopY = catTopY - (15 + 4 + 26 + 8)
     rp.profHead:ClearAllPoints()
     rp.profHead:SetPoint("TOPLEFT", rp, "TOPLEFT", 0, profTopY)
     rp.profHead:SetPoint("TOPRIGHT", rp, "TOPRIGHT", 0, profTopY)
@@ -2780,35 +3179,34 @@ function Panel:LayoutPanes(slotCount, groups)
     rp.bottomHead:SetPoint("BOTTOMRIGHT", rp, "BOTTOMRIGHT", 0, 29)
   end
 
-  if activeTab == "deposit" then
-    layoutDualGrid(self.depLeft, self.depUI and self.depUI.slots, transferLW)
-    layoutTransferRight(self.depRight)
-  elseif activeTab == "withdraw" then
-    layoutDualGrid(self.withLeft, self.withUI and self.withUI.slots, transferLW)
-    layoutTransferRight(self.withRight)
+  if activeTab == "transfer" then
+    if (self.transferDir or "deposit") == "withdraw" then
+      layoutDualGrid(self.withLeft, self.withUI and self.withUI.slots, transferLW)
+      layoutTransferRight(self.withRight)
+    else
+      layoutDualGrid(self.depLeft, self.depUI and self.depUI.slots, transferLW)
+      layoutTransferRight(self.depRight)
+    end
   end
 
   -- Alts Cached Grid (responsive columns & rows so slots NEVER overflow leftOuter!)
   if activeTab == "alts" and self.altsUI and self.altsUI.altView then
     local lw = winW - 20 - ALTS_RIGHT_W - 10 - 14
+    local av = self.altsUI.altView
+    local legW = (av.legend and av.legend:IsShown()) and (posDim(av.legend:GetWidth(), 120) + 8) or 0
     local fbH = 0
-    if self.altsUI.altView.filterBar and self.altsUI.altView.filterChecks then
-      fbH = layoutFilterChecks(self.altsUI.altView.filterBar, self.altsUI.altView.filterChecks, lw)
+    if av.filterBar and av.filterChecks then
+      fbH = layoutFilterChecks(av.filterBar, av.filterChecks, math.max(100, lw - legW))
+      if fbH == 0 and av.legend and av.legend:IsShown() then
+        fbH = 16
+        av.filterBar:SetHeight(16)
+        av.filterBar:Show()
+      end
     end
     local altSig = string.format("%d:%d:%d", winW, winH, fbH)
     if self._lastAltLayoutSig ~= altSig then
       self._lastAltLayoutSig = altSig
-      if self.altsUI.altView.title then
-        self.altsUI.altView.title:ClearAllPoints()
-        if fbH > 0 then
-          self.altsUI.altView.title:SetPoint("TOPLEFT", self.altsUI.altView.filterBar, "BOTTOMLEFT", 2, -2)
-          self.altsUI.altView.title:SetPoint("TOPRIGHT", self.altsUI.altView.filterBar, "BOTTOMRIGHT", -2, -2)
-        else
-          self.altsUI.altView.title:SetPoint("TOPLEFT", self.altsUI.altView, "TOPLEFT", 2, -28)
-          self.altsUI.altView.title:SetPoint("TOPRIGHT", self.altsUI.altView, "TOPRIGHT", -2, -28)
-        end
-      end
-      local topGridY = (fbH > 0) and (25 + fbH + 20) or 46
+      local topGridY = (fbH > 0) and (58 + fbH + 4) or 58
       local altGap = 4
       local altCols = math.max(5, math.min(9, math.floor((lw + altGap) / (34 + altGap))))
       local altSlot = math.max(26, math.min(40, math.floor((lw - altGap * (altCols - 1)) / altCols)))
@@ -2816,15 +3214,15 @@ function Panel:LayoutPanes(slotCount, groups)
       local altStartX = math.max(0, math.floor((lw - altTotalW) / 2))
       local availH = math.max(140, winH - 125 - 14 - topGridY - 28)
       local altRows = math.max(3, math.min(8, math.floor((availH + altGap) / (altSlot + altGap))))
-      local perPage = math.min(#self.altsUI.altView.slots, altCols * altRows)
+      local perPage = math.min(#av.slots, altCols * altRows)
       self.altSlotsPerPage = perPage
-      for i, s in ipairs(self.altsUI.altView.slots) do
+      for i, s in ipairs(av.slots) do
         if i <= perPage then
           local col = (i - 1) % altCols
           local row = math.floor((i - 1) / altCols)
           s:ClearAllPoints()
           s:SetSize(altSlot, altSlot)
-          s:SetPoint("TOPLEFT", self.altsUI.altView, "TOPLEFT", altStartX + col * (altSlot + altGap), -(topGridY + row * (altSlot + altGap)))
+          s:SetPoint("TOPLEFT", av, "TOPLEFT", altStartX + col * (altSlot + altGap), -(topGridY + row * (altSlot + altGap)))
         else
           s:Hide()
         end
@@ -2920,6 +3318,46 @@ function Panel:Create()
     end
   end
   self.topBar = topBar
+
+  -- Transfer Direction Toggle Bar beside portrait (shown on Transfer tab only)
+  local okTr, trBar = pcall(CreateFrame, "Frame", nil, f, "BackdropTemplate")
+  if not okTr or type(trBar) ~= "table" then trBar = CreateFrame("Frame", nil, f) end
+  trBar:SetPoint("TOPLEFT", f, "TOPLEFT", 58, -29)
+  trBar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -29)
+  trBar:SetHeight(30)
+  if type(trBar.SetBackdrop) == "function" then
+    trBar:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    trBar:SetBackdropColor(unpack(COLOR.barBg))
+    trBar:SetBackdropBorderColor(unpack(COLOR.barBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(trBar, "barBg", "barBd")
+    end
+  end
+  trBar:Hide()
+  self.transferTopBar = trBar
+
+  local function makeDirToggleBtn(parent, dir)
+    local b = makeQuietToolBtn(parent, 124, 22, function()
+      Panel:SetTransferDir(dir, true)
+      ns.Compat.PlaySound("click")
+    end)
+    b.activeBar = b:CreateTexture(nil, "OVERLAY")
+    b.activeBar:SetHeight(2)
+    b.activeBar:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 2, 1)
+    b.activeBar:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 1)
+    b.activeBar:SetColorTexture(1.0, 0.86, 0.28, 1.0)
+    b.activeBar:Hide()
+    return b
+  end
+  self.dirDepBtn = makeDirToggleBtn(trBar, "deposit")
+  self.dirDepBtn:SetPoint("LEFT", trBar, "LEFT", 6, 0)
+  self.dirWithBtn = makeDirToggleBtn(trBar, "withdraw")
+  self.dirWithBtn:SetPoint("LEFT", self.dirDepBtn, "RIGHT", 4, 0)
+
+  self.dirFlipHint = setShadow(ns.Fonts:String(trBar, "OVERLAY", "HighlightSmall"))
+  self.dirFlipHint:SetPoint("RIGHT", trBar, "RIGHT", -8, 0)
+  self.dirFlipHint:SetTextColor(unpack(COLOR.muted))
+  self.dirFlipHint:Hide()
 
   -- Full-width parchment hero pane for Vault tab
   local heroOuter = makeParchmentPane(f)
@@ -3044,10 +3482,11 @@ function Panel:Create()
   tray.stopBtn:SetPoint("RIGHT", -5, 0)
   tray.stopBtn:Hide()
 
-  -- Baganator-style Left Side Icon Tabs (Vault | Deposit | Withdraw | Alts | Settings)
+  -- Baganator-style Left Side Icon Tabs (Vault | Transfer | Alts | Settings)
   self.tabVault = makeSideTab(f, "Interface\\Icons\\INV_Box_01", "tabVault", function() Panel:SelectTab("vault") end)
-  self.tabDeposit = makeSideTab(f, "Interface\\Icons\\INV_Misc_Bag_10_Blue", "tabDeposit", function() Panel:SelectTab("deposit") end)
-  self.tabWithdraw = makeSideTab(f, "Interface\\Icons\\INV_Misc_Bag_08", "tabWithdraw", function() Panel:SelectTab("withdraw") end)
+  self.tabTransfer = makeSideTab(f, "Interface\\Icons\\INV_Misc_Bag_10_Blue", function()
+    return ns.L("tabDeposit") .. " / " .. ns.L("tabWithdraw")
+  end, function() Panel:SelectTab("transfer") end)
   self.tabAlts = makeSideTab(f, "Interface\\Icons\\INV_Misc_GroupLooking", "tabAlts", function() Panel:SelectTab("alts") end)
   self.tabSettings = makeSideTab(f, "Interface\\Icons\\Trade_Engineering", "tabSettings", function() Panel:SelectTab("settings") end)
 
@@ -3095,14 +3534,19 @@ function Panel:Create()
     Panel:FocusSelf()
   end)
 
+  local hasModernInput = (type(C_InputInterfaceStyle) == "table" and type(C_InputInterfaceStyle.GetCurrentStyle) == "function")
   local watchAcc = 0
+  local fallbackAcc = 0
   local padCursorX, padCursorY = nil, nil
   f:SetScript("OnUpdate", function(_, elapsed)
-    watchAcc = watchAcc + (elapsed or 0)
-    if watchAcc < 0.20 then return end
+    local dt = elapsed or 0
+    watchAcc = watchAcc + dt
+    fallbackAcc = fallbackAcc + dt
+    if watchAcc < 0.25 then return end
     watchAcc = 0
+
     local padNow = ns.Compat.IsGamepadMode()
-    if padNow and not (type(C_InputInterfaceStyle) == "table" and type(C_InputInterfaceStyle.GetCurrentStyle) == "function") then
+    if padNow and not hasModernInput then
       local gpCur = type(IsGamePadCursorControlEnabled) == "function" and IsGamePadCursorControlEnabled()
       local gpFree = type(IsGamePadFreelookEnabled) == "function" and IsGamePadFreelookEnabled()
       if not gpCur and not gpFree and type(GetCursorPosition) == "function" then
@@ -3121,6 +3565,7 @@ function Panel:Create()
     else
       padCursorX, padCursorY = nil, nil
     end
+
     if Panel._lastPadMode ~= nil and Panel._lastPadMode ~= padNow then
       Panel._lastPadMode = padNow
       Panel:OnInputModeChanged()
@@ -3128,12 +3573,22 @@ function Panel:Create()
     else
       Panel._lastPadMode = padNow
     end
+
     if Panel.bagFocus and not ns.Compat.IsAnyBagOpen() then
       Panel:SetBagFocus(false)
     elseif ns.Gamepad and ns.Gamepad.SyncBridge then
-      ns.Gamepad:SyncBridge()
+      if ns.Gamepad._bridgeDirty or (padNow and fallbackAcc >= 1.0) then
+        fallbackAcc = 0
+        ns.Gamepad:SyncBridge()
+      elseif fallbackAcc >= 1.0 then
+        fallbackAcc = 0
+      end
     end
   end)
+
+  f.pbkOnSelectNode = function(node)
+    Panel:EnsureVaultNodeVisible(node)
+  end
 
   f:SetScript("OnShow", function()
     Panel.bagFocus = false
@@ -3176,7 +3631,31 @@ end
 -- Tabs, Paging & Gamepad Handler
 ------------------------------------------------------------------------
 
-local TAB_ORDER = { "vault", "deposit", "withdraw", "alts", "settings" }
+local TAB_ORDER = { "vault", "transfer", "alts", "settings" }
+
+local function isNodeInAncestor(node, ancestor)
+  if type(node) ~= "table" or type(ancestor) ~= "table" then return false end
+  local cur = node
+  while cur do
+    if cur == ancestor then return true end
+    cur = type(cur.GetParent) == "function" and cur:GetParent() or nil
+  end
+  return false
+end
+
+local function firstVisibleNodeIn(container, preferred)
+  if not Panel.frame or not container or not container:IsVisible() then return nil end
+  local nodes = ns.Gamepad:CollectNodes(Panel.frame)
+  if preferred and preferred:IsVisible() and isNodeInAncestor(preferred, container) then
+    for _, n in ipairs(nodes) do
+      if n == preferred then return preferred end
+    end
+  end
+  for _, n in ipairs(nodes) do
+    if isNodeInAncestor(n, container) then return n end
+  end
+  return nil
+end
 
 function Panel:SelectInitialNode()
   if not (self.frame and self.frame:IsShown() and ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive()) then
@@ -3188,17 +3667,14 @@ function Panel:SelectInitialNode()
       ns.Gamepad:SelectNode(self.frame, first)
       return
     end
-  elseif self.activeTab == "deposit" and self.depUI and self.depUI.slots then
-    local first = self.depUI.slots[1]
-    if first and first.pbkPadFocus and first:IsShown() then
-      ns.Gamepad:SelectNode(self.frame, first)
-      return
-    end
-  elseif self.activeTab == "withdraw" and self.withUI and self.withUI.slots then
-    local first = self.withUI.slots[1]
-    if first and first.pbkPadFocus and first:IsShown() then
-      ns.Gamepad:SelectNode(self.frame, first)
-      return
+  elseif self.activeTab == "transfer" then
+    local tUI = (self.transferDir == "withdraw") and self.withUI or self.depUI
+    if tUI and tUI.slots then
+      local first = tUI.slots[1]
+      if first and first.pbkPadFocus and first:IsShown() then
+        ns.Gamepad:SelectNode(self.frame, first)
+        return
+      end
     end
   elseif self.activeTab == "alts" and self.altsUI then
     if self.selectedAlt and self.altsUI.altView then
@@ -3220,31 +3696,96 @@ function Panel:SelectInitialNode()
   if nodes[1] then ns.Gamepad:SelectNode(self.frame, nodes[1]) end
 end
 
-function Panel:SelectTab(tab)
-  if tab ~= "vault" and tab ~= "deposit" and tab ~= "withdraw" and tab ~= "alts" and tab ~= "settings" then tab = "vault" end
+function Panel:ExitAltView()
+  if not self.selectedAlt then return end
+  self.selectedAlt = nil
+  self.altUnifyChars = false
+  ns.Compat.PlaySound("click")
+  if ns.Gamepad and ns.Gamepad.ClearSelection then ns.Gamepad:ClearSelection() end
+  self:LayoutPanes()
+  self:Refresh()
+  if self.frame and self.frame:IsShown() and ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
+    local rows = self.altsUI and self.altsUI.listBox and self.altsUI.listBox.rows
+    local restored = nil
+    if rows then
+      if self._lastAltKey then
+        for _, r in ipairs(rows) do
+          local d = r:IsShown() and r.pbkAltData
+          if d then
+            local k = d.isUnified and "__unified__" or (d.isWarband and "__warband__" or d.name)
+            if k == self._lastAltKey then restored = r break end
+          end
+        end
+      end
+      if not restored and self._lastAltRowIdx and rows[self._lastAltRowIdx] and rows[self._lastAltRowIdx]:IsShown() then
+        restored = rows[self._lastAltRowIdx]
+      end
+    end
+    if restored then
+      ns.Gamepad:SelectNode(self.frame, restored)
+      return
+    end
+  end
+  self:SelectInitialNode()
+end
+
+function Panel:SetTransferDir(dir, keepFocus)
+  dir = (dir == "withdraw") and "withdraw" or "deposit"
+  self.transferDir = dir
+  self._hoveredSlot = nil
+  self:SetActionCursor(nil)
+  if self.activeTab ~= "transfer" then
+    self:SelectTab("transfer")
+    return
+  end
+  self.depLeft:SetShown(dir == "deposit")
+  self.depRight:SetShown(dir == "deposit")
+  if self.withLeft then self.withLeft:SetShown(dir == "withdraw") end
+  if self.withRight then self.withRight:SetShown(dir == "withdraw") end
+  self:LayoutPanes()
+  self:Refresh()
+  if not keepFocus and self.frame and ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
+    local sel = ns.Gamepad.selectedNode
+    if not sel or not sel:IsVisible() then
+      self:SelectInitialNode()
+    end
+  end
+end
+
+function Panel:SelectTab(tab, skipRefresh)
+  if tab == "deposit" or tab == "withdraw" then
+    self.transferDir = tab
+    tab = "transfer"
+  end
+  if tab ~= "vault" and tab ~= "transfer" and tab ~= "alts" and tab ~= "settings" then tab = "vault" end
   self._hoveredSlot = nil
   self:SetActionCursor(nil)
   self:CloseItemMenu()
   self.activeTab = tab
   if ns.Settings and ns.Settings.DisarmReset then ns.Settings:DisarmReset() end
   local isHero = (tab == "vault")
+  local isTransfer = (tab == "transfer")
+  local dir = (self.transferDir == "withdraw") and "withdraw" or "deposit"
   if self.topBar then self.topBar:SetShown(isHero) end
+  if self.transferTopBar then self.transferTopBar:SetShown(isTransfer) end
   if self.heroOuter then self.heroOuter:SetShown(isHero) end
   if self.leftOuter then self.leftOuter:SetShown(not isHero) end
   if self.rightOuter then self.rightOuter:SetShown(not isHero) end
-  self.depLeft:SetShown(tab == "deposit")
-  self.depRight:SetShown(tab == "deposit")
-  if self.withLeft then self.withLeft:SetShown(tab == "withdraw") end
-  if self.withRight then self.withRight:SetShown(tab == "withdraw") end
+  self.depLeft:SetShown(isTransfer and dir == "deposit")
+  self.depRight:SetShown(isTransfer and dir == "deposit")
+  if self.withLeft then self.withLeft:SetShown(isTransfer and dir == "withdraw") end
+  if self.withRight then self.withRight:SetShown(isTransfer and dir == "withdraw") end
   self.altsLeft:SetShown(tab == "alts")
   self.altsRight:SetShown(tab == "alts")
   self.settingsLeft:SetShown(tab == "settings")
   self.settingsRight:SetShown(tab == "settings")
-  self:LayoutPanes()
-  self:Refresh()
-  if self.frame then
-    ns.Gamepad:ClearSelection()
-    self:SelectInitialNode()
+  if not skipRefresh then
+    self:LayoutPanes()
+    self:Refresh()
+    if self.frame then
+      ns.Gamepad:ClearSelection()
+      self:SelectInitialNode()
+    end
   end
 end
 
@@ -3308,31 +3849,100 @@ function Panel:StepToolbar(delta)
   end
 end
 
+function Panel:ZoneJump()
+  if not self.frame or not self.frame:IsShown() then return false end
+  local sel = ns.Gamepad and ns.Gamepad.selectedNode
+  local target = nil
+  if self.activeTab == "vault" and self.vaultUI then
+    local vui = self.vaultUI
+    local inTop = sel and (isNodeInAncestor(sel, self.topBar) or (vui.tabBar and isNodeInAncestor(sel, vui.tabBar)))
+    if inTop then
+      target = firstVisibleNodeIn(vui.scrollFrame or self.vaultHero, self._lastVaultGridNode or (vui.slots and vui.slots[1]))
+    else
+      if sel and sel.pbkBankSlot then self._lastVaultGridNode = sel end
+      if vui.tabBar and vui.tabBar:IsShown() then
+        target = firstVisibleNodeIn(vui.tabBar, vui.tabAllBtn)
+      end
+      if not target and self.topBar and self.topBar:IsShown() then
+        target = firstVisibleNodeIn(self.topBar, vui.catBtns and vui.catBtns[1])
+      end
+    end
+  elseif self.activeTab == "transfer" then
+    local isW = (self.transferDir == "withdraw")
+    local leftPane = isW and self.withLeft or self.depLeft
+    local rightPane = isW and self.withRight or self.depRight
+    local tUI = isW and self.withUI or self.depUI
+    if isNodeInAncestor(sel, rightPane) then
+      self._lastTransferRightNode = sel
+      target = firstVisibleNodeIn(leftPane, self._lastTransferLeftNode or (tUI and tUI.slots and tUI.slots[1]))
+    else
+      if isNodeInAncestor(sel, leftPane) then self._lastTransferLeftNode = sel end
+      target = firstVisibleNodeIn(rightPane, self._lastTransferRightNode)
+    end
+  elseif self.activeTab == "alts" then
+    if isNodeInAncestor(sel, self.altsRight) then
+      self._lastAltsRightNode = sel
+      target = firstVisibleNodeIn(self.altsLeft, self._lastAltsLeftNode)
+    else
+      if isNodeInAncestor(sel, self.altsLeft) then self._lastAltsLeftNode = sel end
+      target = firstVisibleNodeIn(self.altsRight, self._lastAltsRightNode or (self.altsRight and self.altsRight.searchEdit))
+    end
+  end
+  if target then
+    ns.Gamepad:SelectNode(self.frame, target)
+    ns.Compat.PlaySound("click")
+    return true
+  end
+  return false
+end
+
 function Panel:PageStep(delta)
   if self.activeTab == "vault" then
     self:StepToolbar(delta)
-  elseif self.activeTab == "deposit" then
-    local total = #(ns.Engine.bagEntries or {})
-    local maxP = math.max(1, math.ceil(total / DEP_SLOTS_PER_PAGE))
-    local nextP = math.max(1, math.min(maxP, (self.depPageNum or 1) + delta))
-    if nextP ~= self.depPageNum then
-      self.depPageNum = nextP
-      ns.Compat.PlaySound("click")
-      self:Refresh()
+  elseif self.activeTab == "transfer" then
+    if (self.transferDir or "deposit") == "withdraw" then
+      local total = #(ns.Engine.withdrawEntries or {})
+      local maxP = math.max(1, math.ceil(total / DEP_SLOTS_PER_PAGE))
+      local nextP = math.max(1, math.min(maxP, (self.withPageNum or 1) + delta))
+      if nextP ~= self.withPageNum then
+        self.withPageNum = nextP
+        ns.Compat.PlaySound("click")
+        self:Refresh()
+      end
+    else
+      local total = #(ns.Engine.bagEntries or {})
+      local maxP = math.max(1, math.ceil(total / DEP_SLOTS_PER_PAGE))
+      local nextP = math.max(1, math.min(maxP, (self.depPageNum or 1) + delta))
+      if nextP ~= self.depPageNum then
+        self.depPageNum = nextP
+        ns.Compat.PlaySound("click")
+        self:Refresh()
+      end
     end
-  elseif self.activeTab == "withdraw" then
-    local total = #(ns.Engine.withdrawEntries or {})
-    local maxP = math.max(1, math.ceil(total / DEP_SLOTS_PER_PAGE))
-    local nextP = math.max(1, math.min(maxP, (self.withPageNum or 1) + delta))
-    if nextP ~= self.withPageNum then
-      self.withPageNum = nextP
-      ns.Compat.PlaySound("click")
-      self:Refresh()
+  elseif self.activeTab == "alts" then
+    if self.selectedAlt then
+      local perPage = self.altSlotsPerPage or 48
+      local nextP = math.max(1, (self.altViewPage or 1) + delta)
+      if nextP ~= self.altViewPage then
+        self.altViewPage = nextP
+        ns.Compat.PlaySound("click")
+        self:Refresh()
+      end
+    elseif isNodeInAncestor(ns.Gamepad and ns.Gamepad.selectedNode, self.altsRight) then
+      local nextP = math.max(1, (self.altSearchPage or 1) + delta)
+      if nextP ~= self.altSearchPage then
+        self.altSearchPage = nextP
+        ns.Compat.PlaySound("click")
+        self:Refresh()
+      end
+    else
+      local nextP = math.max(1, (self.altListPage or 1) + delta)
+      if nextP ~= self.altListPage then
+        self.altListPage = nextP
+        ns.Compat.PlaySound("click")
+        self:Refresh()
+      end
     end
-  elseif self.activeTab == "alts" and self.selectedAlt then
-    self.altViewPage = math.max(1, (self.altViewPage or 1) + delta)
-    ns.Compat.PlaySound("click")
-    self:Refresh()
   end
 end
 
@@ -3347,10 +3957,20 @@ function Panel:OnPadButton(key)
       self:RequestRefresh()
     elseif ns.Engine:IsRunning() then
       ns.Engine:Stop(true)
-    elseif self.activeTab == "alts" and self.selectedAlt then
-      self.selectedAlt = nil
+    elseif self.activeTab == "vault" and ((self.searchText and self.searchText ~= "") or (self.filterCat and self.filterCat ~= "all") or self.filterTabIdx ~= nil) then
+      local hadSearch = (self.searchText and self.searchText ~= "")
+      self.searchText = ""
+      self.filterCat = "all"
+      self.filterTabIdx = nil
+      self.toolbarFocusIdx = nil
+      if hadSearch and self.vaultUI and self.vaultUI.searchEdit and type(self.vaultUI.searchEdit.SetText) == "function" then
+        self.vaultUI.searchEdit:SetText("")
+      else
+        self:Refresh()
+      end
       ns.Compat.PlaySound("click")
-      self:Refresh()
+    elseif self.activeTab == "alts" and self.selectedAlt then
+      self:ExitAltView()
     else
       self:CloseBank()
     end
@@ -3362,6 +3982,8 @@ function Panel:OnPadButton(key)
       self:HandleBagsClick()
     end
     return true
+  elseif key == "PADLSTICK" then
+    return self:ZoneJump()
   elseif key == "PADLSHOULDER" then
     self:StepTab(-1)
     ns.Compat.PlaySound("click")
@@ -3376,6 +3998,14 @@ function Panel:OnPadButton(key)
   elseif key == "PADRSTICKRIGHT" then
     self:PageStep(1)
     return true
+  elseif key == "PADRSTICKUP" or key == "PADRSTICKDOWN" then
+    if self.activeTab == "vault" and self.ScrollVaultBy then
+      self:ScrollVaultBy(key == "PADRSTICKUP" and -64 or 64)
+      return true
+    elseif self.activeTab == "transfer" or self.activeTab == "alts" then
+      self:PageStep(key == "PADRSTICKUP" and -1 or 1)
+      return true
+    end
   elseif key == "PAD3" then
     local sel = ns.Gamepad.selectedNode
     if self.activeTab == "vault" then
@@ -3387,22 +4017,23 @@ function Panel:OnPadButton(key)
         ns.Engine:StartBatch("deposit_matching")
       end
       return true
-    elseif self.activeTab == "deposit" then
-      if sel and sel.pbkBagRec then
-        local ok, msg = ns.Engine:DepositSingle(sel.pbkBagRec.bag, sel.pbkBagRec.slot)
-        if not ok and msg then ns.Engine.statusText = msg end
-        self:RequestRefresh()
-      elseif ns.bankOpen then
-        ns.Engine:StartBatch("deposit_reagents")
-      end
-      return true
-    elseif self.activeTab == "withdraw" then
-      if sel and sel.pbkWithRec and not sel.pbkWithRec.offline then
-        local ok, msg = ns.Engine:WithdrawSingle(sel.pbkWithRec.bag, sel.pbkWithRec.slot)
-        if not ok and msg then ns.Engine.statusText = msg end
-        self:RequestRefresh()
-      elseif ns.bankOpen then
-        ns.Engine:StartBatch("withdraw_reagents")
+    elseif self.activeTab == "transfer" then
+      if (self.transferDir or "deposit") == "withdraw" then
+        if sel and sel.pbkWithRec and not sel.pbkWithRec.offline then
+          local ok, msg = ns.Engine:WithdrawSingle(sel.pbkWithRec.bag, sel.pbkWithRec.slot)
+          if not ok and msg then ns.Engine.statusText = msg end
+          self:RequestRefresh()
+        elseif ns.bankOpen then
+          ns.Engine:StartBatch("withdraw_reagents")
+        end
+      else
+        if sel and sel.pbkBagRec then
+          local ok, msg = ns.Engine:DepositSingle(sel.pbkBagRec.bag, sel.pbkBagRec.slot)
+          if not ok and msg then ns.Engine.statusText = msg end
+          self:RequestRefresh()
+        elseif ns.bankOpen then
+          ns.Engine:StartBatch("deposit_reagents")
+        end
       end
       return true
     end
@@ -3412,12 +4043,19 @@ function Panel:OnPadButton(key)
       self:OpenItemMenu(sel.pbkRec, sel)
       ns.Compat.PlaySound("click")
       return true
-    elseif self.activeTab == "deposit" and sel and sel.pbkBagRec and not sel.pbkBagRec.empty then
-      bindRecToActionBar(sel.pbkBagRec)
-      return true
-    elseif self.activeTab == "withdraw" and sel and sel.pbkWithRec and not sel.pbkWithRec.empty and not sel.pbkWithRec.offline then
-      bindRecToActionBar(sel.pbkWithRec)
-      return true
+    elseif self.activeTab == "transfer" then
+      local onDirToggle = (sel == self.dirDepBtn or sel == self.dirWithBtn)
+      if not onDirToggle and (self.transferDir or "deposit") == "deposit" and sel and sel.pbkBagRec and not sel.pbkBagRec.empty then
+        bindRecToActionBar(sel.pbkBagRec)
+        return true
+      elseif not onDirToggle and self.transferDir == "withdraw" and sel and sel.pbkWithRec and not sel.pbkWithRec.empty and not sel.pbkWithRec.offline then
+        bindRecToActionBar(sel.pbkWithRec)
+        return true
+      else
+        self:SetTransferDir((self.transferDir == "withdraw") and "deposit" or "withdraw", onDirToggle)
+        ns.Compat.PlaySound("click")
+        return true
+      end
     elseif self.activeTab == "vault" and ns.bankOpen then
       ns.Engine:StartSort()
       return true
@@ -3510,24 +4148,49 @@ end
 function Panel:UpdateChrome()
   if not self.frame then return end
   local showPad = ns.Compat.ShouldShowGamepadHints()
-  local titleStr = self.activeTab == "deposit" and ns.L("titleDeposit")
-    or (self.activeTab == "withdraw" and ns.L("titleWithdraw")
+  local dir = (self.transferDir == "withdraw") and "withdraw" or "deposit"
+  local titleStr = self.activeTab == "transfer" and (dir == "withdraw" and ns.L("titleWithdraw") or ns.L("titleDeposit"))
     or (self.activeTab == "alts" and ns.L("titleAlts")
-    or (self.activeTab == "settings" and ns.L("titleSettings") or ns.L("titleVault"))))
+    or (self.activeTab == "settings" and ns.L("titleSettings") or ns.L("titleVault")))
   if type(self.frame.SetTitle) == "function" then self.frame:SetTitle(titleStr)
   elseif type(self.frame.TitleText) == "table" then self.frame.TitleText:SetText(titleStr) end
   ns.Fonts:ApplyTitle(self.frame)
 
   if self.focusGlow then self.focusGlow:SetShown(ns.Compat.IsGamepadMode() and not self.bagFocus) end
   if type(self.frame.CloseButton) == "table" then
-    self.frame.CloseButton:SetShown(not ns.Compat.IsGamepadMode())
+    self.frame.CloseButton:SetShown(ns.Compat.InCombat() or (not ns.Compat.IsGamepadMode()))
   end
 
   paintSideTab(self.tabVault, self.activeTab == "vault", -84)
-  paintSideTab(self.tabDeposit, self.activeTab == "deposit", -128)
-  paintSideTab(self.tabWithdraw, self.activeTab == "withdraw", -172)
-  paintSideTab(self.tabAlts, self.activeTab == "alts", -216)
-  paintSideTab(self.tabSettings, self.activeTab == "settings", -260)
+  paintSideTab(self.tabTransfer, self.activeTab == "transfer", -128)
+  paintSideTab(self.tabAlts, self.activeTab == "alts", -172)
+  paintSideTab(self.tabSettings, self.activeTab == "settings", -216)
+
+  if self.dirDepBtn and self.dirWithBtn then
+    local function paintDirBtn(b, active, lbl)
+      b.label:SetText(lbl)
+      b.pbkBaseBg = active and COLOR.hotBg or COLOR.rowBg
+      b.pbkBaseBd = active and COLOR.hotBd or COLOR.rowBd
+      b.label:SetTextColor(unpack(active and COLOR.gold or COLOR.cream))
+      if type(b.SetBackdropColor) == "function" then
+        b:SetBackdropColor(unpack(b.pbkBaseBg))
+        b:SetBackdropBorderColor(unpack(b.pbkBaseBd))
+      end
+      if b.activeBar then b.activeBar:SetShown(active) end
+      local tw = (type(b.label.GetStringWidth) == "function" and b.label:GetStringWidth()) or 76
+      b:SetWidth(math.max(96, math.min(150, math.ceil(tw) + 24)))
+    end
+    paintDirBtn(self.dirDepBtn, dir == "deposit", "→ " .. ns.L("tabDeposit"))
+    paintDirBtn(self.dirWithBtn, dir == "withdraw", "← " .. ns.L("tabWithdraw"))
+    if self.dirFlipHint then
+      if showPad then
+        self.dirFlipHint:SetText(ns.Compat.KeyGlyph("PAD4", 15) .. "  " .. ns.Compat.KeyGlyph("PADLSTICK", 15))
+        self.dirFlipHint:Show()
+      else
+        self.dirFlipHint:Hide()
+      end
+    end
+  end
 
   if self.lbGlyph and self.rbGlyph then
     if showPad then
@@ -3619,10 +4282,8 @@ function Panel:UpdateTrayText()
     self.tray.status:SetTextColor(unpack(COLOR.amber))
   else
     if not ns.Compat.ShouldShowGamepadHints() then
-      if self.activeTab == "deposit" then
-        self.tray.status:SetText(ns.L("hintMouseDeposit"))
-      elseif self.activeTab == "withdraw" then
-        self.tray.status:SetText(ns.L("hintMouseWithdraw"))
+      if self.activeTab == "transfer" then
+        self.tray.status:SetText((self.transferDir == "withdraw") and ns.L("hintMouseWithdraw") or ns.L("hintMouseDeposit"))
       elseif self.activeTab == "alts" then
         self.tray.status:SetText(ns.L("hintMouseAlts"))
       else
@@ -3651,6 +4312,12 @@ function Panel:UpdateInputHints()
   end
   if self.withRight and self.withRight.profBanner then
     updateWithProfBanner(self.hoveredWithProf)
+  end
+  if self.altsUI and self.altsUI.altView and self.altsUI.altView.backBtn then
+    local av = self.altsUI.altView
+    local showPad = ns.Compat.ShouldShowGamepadHints()
+    av.backBtn:SetText((showPad and (ns.Compat.KeyGlyph("PAD2", 14) .. " ") or "← ") .. ns.L("btnBack"))
+    av.backBtn:SetWidth(showPad and 94 or 82)
   end
   if self.settingsView and self.settingsView.UpdateInputHints then
     self.settingsView:UpdateInputHints()
@@ -3689,10 +4356,12 @@ function Panel:UpdatePromptBar()
     self.promptBar.text:SetText(ns.L("hintMenu", G("PAD1", 22), G("PAD2", 22)))
   elseif self.activeTab == "vault" then
     self.promptBar.text:SetText(ns.L("hintVault", G("PAD1", 22), G("PAD3", 22), G("PAD4", 22), trigPair, G("PAD2", 22)))
-  elseif self.activeTab == "deposit" then
-    self.promptBar.text:SetText(ns.L("hintDeposit", G("PAD1", 22), G("PAD3", 22), trigPair, G("PAD2", 22)))
-  elseif self.activeTab == "withdraw" then
-    self.promptBar.text:SetText(ns.L("hintWithdraw", G("PAD1", 22), G("PAD3", 22), trigPair, G("PAD2", 22)))
+  elseif self.activeTab == "transfer" then
+    if (self.transferDir or "deposit") == "withdraw" then
+      self.promptBar.text:SetText(ns.L("hintWithdraw", G("PAD1", 22), G("PAD3", 22), trigPair, G("PAD2", 22)))
+    else
+      self.promptBar.text:SetText(ns.L("hintDeposit", G("PAD1", 22), G("PAD3", 22), trigPair, G("PAD2", 22)))
+    end
   elseif self.activeTab == "alts" then
     self.promptBar.text:SetText(ns.L("hintAlts", G("PAD1", 22), G("PADLSHOULDER", 22), G("PADRSHOULDER", 22), G("PAD2", 22)))
   else
@@ -3731,7 +4400,7 @@ function Panel:Refresh()
   local entries, stats
   local isWarband = (ns.Engine.vaultType == "warband")
   local hasWarband = (ns.bankOpen and ns.Compat.HasWarbandBank()) or (not ns.bankOpen and type(ns.db and ns.db.warband) == "table")
-  if tab == "vault" or tab == "deposit" or tab == "withdraw" then
+  if tab == "vault" or tab == "transfer" then
     local showEmpty = not ns.db or ns.db.showEmptySlots ~= false
     entries, stats = ns.Engine:ScanVault(ns.Engine.vaultType, self.filterTabIdx, self.filterCat, self.searchText, showEmpty)
     isWarband = (ns.Engine.vaultType == "warband")
@@ -3813,6 +4482,16 @@ function Panel:Refresh()
       if qText ~= "" then withdrawLabel = qText end
     end
     self._lastWithdrawN = withdrawN
+    local filterSig = string.format("%s:%s:%s:%s",
+      tostring(ns.Engine.vaultType or "character"), tostring(self.filterTabIdx or ""),
+      tostring(self.filterCat or "all"), qText)
+    if self._lastVaultFilterSig ~= filterSig then
+      self._lastVaultFilterSig = filterSig
+      if ui.scrollFrame then ui.scrollFrame:SetVerticalScroll(0) end
+    end
+    local tabs = (stats and stats.tabs) or {}
+    self._showVaultTabBar = (#tabs > 1)
+    if not self._showVaultTabBar then self.filterTabIdx = nil end
     self:LayoutPanes(displayCount, groups)
     local buyInfo = ns.bankOpen and ns.Compat.GetNextBankPurchase(ns.Engine.vaultType) or nil
     local showBuy = (buyInfo ~= nil and buyInfo.canBuy == true)
@@ -3961,52 +4640,67 @@ function Panel:Refresh()
       s:Show()
     end
 
-    -- Mini Bank Tabs / Bags Strip (anchored right-to-left cleanly against footer RIGHT edge)
-    local tabs = stats.tabs or {}
-    local tCount = math.min(#tabs, #ui.tabBtns)
-    local tW = tCount >= 7 and 30 or 34
+    -- Sticky Bank Tabs / Bags Strip above ScrollFrame + Full-width Inspector in footer
+    local tCount = self._showVaultTabBar and math.min(#tabs, #ui.tabBtns) or 0
+    if ui.tabAllBtn then
+      ui.tabAllBtn.label:SetText(ns.L("catAll"))
+      local allActive = (self.filterTabIdx == nil)
+      ui.tabAllBtn.pbkBaseBg = allActive and COLOR.hotBg or COLOR.rowBg
+      ui.tabAllBtn.pbkBaseBd = allActive and COLOR.gold or COLOR.rowBd
+      ui.tabAllBtn.label:SetTextColor(unpack(allActive and COLOR.gold or COLOR.cream))
+      if type(ui.tabAllBtn.SetBackdropColor) == "function" then
+        ui.tabAllBtn:SetBackdropColor(unpack(ui.tabAllBtn.pbkBaseBg))
+        ui.tabAllBtn:SetBackdropBorderColor(unpack(ui.tabAllBtn.pbkBaseBd))
+      end
+      local aw = (type(ui.tabAllBtn.label.GetStringWidth) == "function" and ui.tabAllBtn.label:GetStringWidth()) or 24
+      ui.tabAllBtn:SetSize(math.max(42, math.min(64, math.ceil(aw) + 16)), 22)
+      ui.tabAllBtn:ClearAllPoints()
+      ui.tabAllBtn:SetPoint("LEFT", ui.tabBar, "LEFT", 0, 0)
+      ui.tabAllBtn:SetShown(self._showVaultTabBar)
+    end
+    local allW = posDim(ui.tabAllBtn and ui.tabAllBtn:GetWidth(), 46)
     local tGap = 3
-    local leftmostTab = nil
+    local availTabW = math.max(200, (self.heroInnerW or 584) - allW - 4)
+    local tW = (tCount > 0) and math.max(36, math.min(58, math.floor((availTabW - tGap * math.max(0, tCount - 1)) / tCount))) or 48
+    local prevTab = ui.tabAllBtn
     for i = 1, #ui.tabBtns do
       local b = ui.tabBtns[i]
       local t = tabs[i]
-      if t and i <= tCount then
+      if self._showVaultTabBar and t and i <= tCount then
         b.pbkTabIdx = t.index or i
         b.pbkTabMeta = t
         b.icon:SetTexture(ns.Compat.ResolveBankTabIcon(t.icon, i, isWarband))
         b.free:SetText(tostring(t.free or 0))
         local active = (self.filterTabIdx == b.pbkTabIdx)
+        b.pbkBaseBg = active and COLOR.hotBg or COLOR.rowBg
+        b.pbkBaseBd = active and COLOR.gold or COLOR.rowBd
+        b.free:SetTextColor(unpack(active and COLOR.gold or COLOR.cream))
         if type(b.SetBackdropColor) == "function" then
-          b:SetBackdropColor(unpack(active and COLOR.hotBg or COLOR.rowBg))
-          b:SetBackdropBorderColor(unpack(active and COLOR.gold or COLOR.rowBd))
+          b:SetBackdropColor(unpack(b.pbkBaseBg))
+          b:SetBackdropBorderColor(unpack(b.pbkBaseBd))
         end
         b:ClearAllPoints()
-        b:SetSize(tW, 44)
-        local revIdx = tCount - i
-        b:SetPoint("RIGHT", ui.footer, "RIGHT", -(revIdx * (tW + tGap)), 0)
+        b:SetSize(tW, 22)
+        b:SetPoint("LEFT", prevTab, "RIGHT", (i == 1) and 4 or tGap, 0)
         b:Show()
-        if i == 1 then leftmostTab = b end
+        prevTab = b
       else
         b.pbkTabIdx = nil
         b:Hide()
       end
     end
 
-    -- Anchor slim Inspector from left edge cleanly up to the leftmost visible bank tab (or full footer width)
+    -- Full-width Inspector in footer
     ui.inspector:ClearAllPoints()
     ui.inspector:SetPoint("BOTTOMLEFT", ui.footer, "BOTTOMLEFT", 0, 0)
-    if leftmostTab then
-      ui.inspector:SetPoint("RIGHT", leftmostTab, "LEFT", -8, 0)
-    else
-      ui.inspector:SetPoint("BOTTOMRIGHT", ui.footer, "BOTTOMRIGHT", 0, 0)
-    end
+    ui.inspector:SetPoint("BOTTOMRIGHT", ui.footer, "BOTTOMRIGHT", 0, 0)
 
     if ns.Gamepad.selectedNode and ns.Gamepad.selectedNode.pbkBankSlot then
       self:UpdateInspector(ns.Gamepad.selectedNode.pbkRec)
     else
       self:UpdateInspector(self.inspectedItem)
     end
-  elseif tab == "deposit" then
+  elseif tab == "transfer" and (self.transferDir or "deposit") ~= "withdraw" then
     local ui = self.depUI
     ui.head.label:SetText(depositHeaderText())
     ui.searchBox.placeholder:SetText(ns.L("searchBagsPlaceholder"))
@@ -4049,6 +4743,8 @@ function Panel:Refresh()
     ui.pager.label:SetText(ns.L("pageLabel", self.depPageNum, maxP, total))
 
     local dr = self.depRight
+    updateContainerTargetStrip(dr, false, stats)
+    layoutContainerTargetStrip(dr, TRANSFER_RIGHT_W - 14)
     dr.catHead.label:SetText(ns.L("secQuickDeposit"))
     dr.profHead.label:SetText(ns.L("secDepByProf"))
     local bCats = ns.Engine.bagCatCounts or {}
@@ -4063,22 +4759,7 @@ function Panel:Refresh()
       b:SetAlpha(disabled and 0.45 or 1.0)
     end
 
-    for _, tile in ipairs(dr.profTiles) do
-      local prof = ns.PROFESSION_BY_KEY[tile.pbkProfKey]
-      if prof then
-        local cnt = (ns.Engine.profCounts and ns.Engine.profCounts[prof.key]) or 0
-        local active = cnt > 0 and ns.bankOpen
-        tile.cnt:SetText(cnt > 0 and tostring(cnt) or "")
-        if type(tile.ico.SetDesaturated) == "function" then tile.ico:SetDesaturated(not active) end
-        tile.pbkBaseBg = active and COLOR.rowBg or { 0.14, 0.11, 0.08, 0.72 }
-        tile.pbkBaseBd = active and { 0.72, 0.56, 0.26, 1 } or { 0.34, 0.27, 0.18, 0.70 }
-        tile:SetAlpha(active and 1.0 or 0.72)
-        if type(tile.SetBackdropColor) == "function" then
-          tile:SetBackdropColor(unpack(tile.pbkBaseBg))
-          tile:SetBackdropBorderColor(unpack(tile.pbkBaseBd))
-        end
-      end
-    end
+    updateProfTiles(dr.profTiles, ns.Engine.profCounts, false)
     updateProfBanner(self.hoveredProf)
 
     local showWbGold = isWarband and ns.bankOpen and ns.Compat.HasWarbandBank()
@@ -4103,7 +4784,7 @@ function Panel:Refresh()
     dr.restackBtn:SetAlpha(matchOk and 1.0 or 0.45)
     dr.reagBtn:SetEnabled(reagOk)
     dr.reagBtn:SetAlpha(reagOk and 1.0 or 0.45)
-  elseif tab == "withdraw" then
+  elseif tab == "transfer" and self.transferDir == "withdraw" then
     local ui = self.withUI
     ui.head.label:SetText(withdrawHeaderText())
     ui.searchBox.placeholder:SetText(ns.L("searchPlaceholder"))
@@ -4146,6 +4827,8 @@ function Panel:Refresh()
     ui.pager.label:SetText(ns.L("pageLabel", self.withPageNum, maxP, total))
 
     local wr = self.withRight
+    updateContainerTargetStrip(wr, true, stats)
+    layoutContainerTargetStrip(wr, TRANSFER_RIGHT_W - 14)
     wr.catHead.label:SetText(ns.L("secQuickWithdraw"))
     wr.profHead.label:SetText(ns.L("secWithByProf"))
     local bankCats = ns.Engine.bankCatCounts or {}
@@ -4159,22 +4842,7 @@ function Panel:Refresh()
       b:SetAlpha(canWith and 1.0 or 0.45)
     end
 
-    for _, tile in ipairs(wr.profTiles) do
-      local prof = ns.PROFESSION_BY_KEY[tile.pbkProfKey]
-      if prof then
-        local cnt = (ns.Engine.bankProfCounts and ns.Engine.bankProfCounts[prof.key]) or 0
-        local active = cnt > 0 and ns.bankOpen
-        tile.cnt:SetText(cnt > 0 and tostring(cnt) or "")
-        if type(tile.ico.SetDesaturated) == "function" then tile.ico:SetDesaturated(not active) end
-        tile.pbkBaseBg = active and { 0.11, 0.21, 0.12, 0.96 } or { 0.14, 0.11, 0.08, 0.72 }
-        tile.pbkBaseBd = active and { 0.36, 0.80, 0.42, 1 } or { 0.34, 0.27, 0.18, 0.70 }
-        tile:SetAlpha(active and 1.0 or 0.72)
-        if type(tile.SetBackdropColor) == "function" then
-          tile:SetBackdropColor(unpack(tile.pbkBaseBg))
-          tile:SetBackdropBorderColor(unpack(tile.pbkBaseBd))
-        end
-      end
-    end
+    updateProfTiles(wr.profTiles, ns.Engine.bankProfCounts, true)
     updateWithProfBanner(self.hoveredWithProf)
 
     wr.bottomHead.label:SetText(ns.L("secQuickPull"))
@@ -4208,8 +4876,16 @@ function Panel:Refresh()
     av.chkMail:SetLabel(ns.L("chkSearchMail"))
     av.chkMail:SetChecked(self.altIncMail == true)
     av.chkMail:SetShown(hasPadMail and not isWbView)
+    if av.legend then
+      av.legend:UpdateLayout()
+      av.legend:Show()
+    end
 
     local rp = self.altsRight
+    if rp.legendBar then
+      rp.legendBar:UpdateLayout()
+      rp.legendBar:Show()
+    end
     rp.chkBanks:SetLabel(ns.L("chkSearchBanks"))
     rp.chkBanks:SetChecked(self.searchIncBanks == true)
     rp.chkBanks:SetShown(hasCompanions)
@@ -4305,7 +4981,8 @@ function Panel:Refresh()
       ui.listBox.emptyText:SetShown(#display == 0)
     else
       local b = self.selectedAlt
-      av.backBtn:SetText(ns.L("btnBack"))
+      av.backBtn:SetText((showPad and (ns.Compat.KeyGlyph("PAD2", 14) .. " ") or "← ") .. ns.L("btnBack"))
+      av.backBtn:SetWidth(showPad and 94 or 82)
       local list
       local showBagBadge = (hasPadBag and self.altIncBags) or self.altUnifyChars
       if self.altUnifyChars or b.isUnified then
@@ -4318,7 +4995,7 @@ function Panel:Refresh()
           localSource = "bank",
           localGetter = ns.GetCachedBankItems,
         })
-        av.title:SetText(string.format("%s  —  %s", ns.L("lblAllCharsUnified"), ns.L("lblItemsCount", #list)))
+        av.title:SetText(string.format("|cffffd200%s|r • %s", ns.L("lblAllCharsUnified"), ns.L("lblItemsCount", #list)))
       elseif b.isWarband then
         local q = ns.Compat.LowerUTF8(tostring(self.altViewSearch or ""):match("^%s*(.-)%s*$") or "")
         list = {}
@@ -4330,7 +5007,7 @@ function Panel:Refresh()
             }
           end
         end
-        av.title:SetText(string.format("|cff66ccff%s|r  —  %s  (%d / %d)", b.name, ns.Compat.FormatMoney(b.money), b.used, b.total))
+        av.title:SetText(string.format("|cff66ccff%s|r • %d/%d  %s", b.name, b.used or 0, b.total or 0, ns.Compat.FormatMoneyCompact(b.money or 0)))
       else
         list = ns.Compat.CollectRealmItems({
           query = self.altViewSearch,
@@ -4343,7 +5020,9 @@ function Panel:Refresh()
           localGetter = ns.GetCachedBankItems,
         })
         local hex = ns.Compat.ClassColorHex(b.class)
-        av.title:SetText(string.format("|cff%s%s|r  —  %s  (%d / %d)", hex, b.name, ns.Compat.FormatMoney(b.money), b.used, b.total))
+        local realm = ns.RealmKey()
+        local fullName = (realm and realm ~= "" and not tostring(b.name):find("-", 1, true)) and (b.name .. "-" .. realm) or b.name
+        av.title:SetText(string.format("|cff%s%s|r • %d/%d  %s", hex, fullName, b.used or 0, b.total or 0, ns.Compat.FormatMoneyCompact(b.money or 0)))
       end
 
       local perPage = self.altSlotsPerPage or 48
@@ -4479,26 +5158,43 @@ function Panel:InstallBankHooks()
   end
 end
 
-function Panel:ShowForBank()
+local function preparePanelShow(self)
   if ns.Settings and ns.Settings.window and ns.Settings.window:IsShown() then
     ns.Settings.window:Hide()
   end
-  self:InstallBankHooks()
   if not self.frame then self:Create() end
   self.showingBlizzard = false
   self.bagFocus = false
   showReturnButton(false)
-  self.filterTabIdx = nil
   ns.Engine.statusText = nil
+end
+
+local function showVaultTabCoalesced(self)
+  local wasShown = self.frame:IsShown()
+  self:SelectTab("vault", true)
+  if not wasShown then
+    self.frame:Show()
+  else
+    self:ApplySettings()
+    self:Refresh()
+    self:ApplyPosition()
+  end
+  if self.frame then
+    ns.Gamepad:ClearSelection()
+    self:SelectInitialNode()
+  end
+end
+
+function Panel:ShowForBank()
+  preparePanelShow(self)
+  self:InstallBankHooks()
+  self.filterTabIdx = nil
 
   if ns.db and ns.db.replaceBlizzard ~= false then
     self:SuppressBlizzardBank(true)
   end
 
-  self:SelectTab("vault")
-  self.frame:Show()
-  self:Refresh()
-  self:ApplyPosition()
+  showVaultTabCoalesced(self)
 
   if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
     C_Timer.After(0.05, function()
@@ -4520,18 +5216,8 @@ function Panel:ShowForBank()
 end
 
 function Panel:ShowOffline()
-  if ns.Settings and ns.Settings.window and ns.Settings.window:IsShown() then
-    ns.Settings.window:Hide()
-  end
-  if not self.frame then self:Create() end
-  self.showingBlizzard = false
-  self.bagFocus = false
-  showReturnButton(false)
-  ns.Engine.statusText = nil
-  self:SelectTab("vault")
-  self.frame:Show()
-  self:Refresh()
-  self:ApplyPosition()
+  preparePanelShow(self)
+  showVaultTabCoalesced(self)
   if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
     ns.Gamepad:SyncBridge()
     self:SelectInitialNode()

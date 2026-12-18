@@ -1,6 +1,6 @@
 -- PadBank: cross-client compatibility layer for Classic Bank, WoW Forever (16001) Character Bank Tabs,
 -- Retail (12.x) Character + Warband Bank, bags, professions, gold formatting, and native controller glyphs.
-local _, ns = ...
+local ADDON, ns = ...
 
 local Compat = {}
 ns.Compat = Compat
@@ -1414,7 +1414,24 @@ local function initBoundStrings()
   end
 end
 
-function Compat.GetBagItemBindState(bag, slot, isBoundFlag, bindType)
+local bindStateCache = {}
+
+function Compat.InvalidateBindCache()
+  bindStateCache = {}
+end
+
+local function getBagItemLink(bag, slot)
+  if type(C_Container) == "table" and type(C_Container.GetContainerItemLink) == "function" then
+    return C_Container.GetContainerItemLink(bag, slot)
+  end
+  if type(GetContainerItemLink) == "function" then
+    return GetContainerItemLink(bag, slot)
+  end
+  local info = Compat.GetBagItemInfo(bag, slot)
+  return info and info.link or nil
+end
+
+local function computeBagItemBindState(bag, slot, isBoundFlag, bindType)
   local loc = nil
   if type(ItemLocation) == "table" and type(ItemLocation.CreateFromBagAndSlot) == "function" then
     local okLoc, l = pcall(ItemLocation.CreateFromBagAndSlot, ItemLocation, bag, slot)
@@ -1446,6 +1463,29 @@ function Compat.GetBagItemBindState(bag, slot, isBoundFlag, bindType)
   if bindType == 2 or bindType == 3 then return "boe" end
   if bindType == 1 or bindType == 4 then return "soulbound" end
   return nil
+end
+
+function Compat.GetBagItemBindState(bag, slot, isBoundFlag, bindType)
+  local link = (bag ~= nil and slot ~= nil) and getBagItemLink(bag, slot) or nil
+  local boundKey = isBoundFlag == true
+  local btKey = tonumber(bindType) or 0
+  if link then
+    local bBucket = bindStateCache[bag]
+    local cached = bBucket and bBucket[slot]
+    if cached and cached.link == link and cached.bound == boundKey and cached.bt == btKey then
+      return cached.val or nil
+    end
+  end
+  local res = computeBagItemBindState(bag, slot, isBoundFlag, bindType)
+  if link then
+    local bBucket = bindStateCache[bag]
+    if not bBucket then
+      bBucket = {}
+      bindStateCache[bag] = bBucket
+    end
+    bBucket[slot] = { link = link, bound = boundKey, bt = btKey, val = res or false }
+  end
+  return res
 end
 
 ------------------------------------------------------------------------
@@ -2094,46 +2134,54 @@ function Compat.CreateMiniCheck(parent, labelText, onToggle, swatchSrc)
   return btn
 end
 
+local CORNER_TRI_TEX = "Interface\\AddOns\\" .. (ADDON or "PadBank") .. "\\Media\\CornerTri.tga"
+
+local CORNER_TEX_COORDS = {
+  TOPLEFT     = { 0, 1, 0, 1 },
+  TOPRIGHT    = { 1, 0, 0, 1 },
+  BOTTOMLEFT  = { 0, 1, 1, 0 },
+  BOTTOMRIGHT = { 1, 0, 1, 0 },
+}
+
+local CORNER_OFFSETS = {
+  TOPLEFT     = {  2, -2 },
+  TOPRIGHT    = { -2, -2 },
+  BOTTOMLEFT  = {  2,  2 },
+  BOTTOMRIGHT = { -2,  2 },
+}
+
 local function makeCornerTriangle(slot, corner, color)
   local slotW = (type(slot.GetWidth) == "function" and tonumber(slot:GetWidth())) or 36
   local sz = (slotW > 0 and slotW <= 28) and 8 or 10
+  local pt = CORNER_OFFSETS[corner] and corner or "BOTTOMLEFT"
+  local off = CORNER_OFFSETS[pt]
+  local tc = CORNER_TEX_COORDS[pt]
+
   local f = CreateFrame("Frame", nil, slot)
   f:SetSize(sz, sz)
-  if corner == "TOPLEFT" then
-    f:SetPoint("TOPLEFT", slot, "TOPLEFT", 2, -2)
-  elseif corner == "TOPRIGHT" then
-    f:SetPoint("TOPRIGHT", slot, "TOPRIGHT", -2, -2)
-  else
-    f:SetPoint("BOTTOMLEFT", slot, "BOTTOMLEFT", 2, 2)
-  end
+  f:SetPoint(pt, slot, pt, off[1], off[2])
   f:SetFrameLevel((slot:GetFrameLevel() or 2) + 3)
   f:EnableMouse(false)
 
-  local function addStrip(layer, subLvl, w, row, r, g, b, a)
-    local t = f:CreateTexture(nil, layer, nil, subLvl)
-    t:SetSize(w, 1)
-    if corner == "TOPLEFT" then
-      t:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -row)
-    elseif corner == "TOPRIGHT" then
-      t:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -row)
-    else
-      t:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, row)
-    end
-    t:SetColorTexture(r, g, b, a)
-    if type(t.SetSnapToPixelGrid) == "function" then pcall(t.SetSnapToPixelGrid, t, false) end
-    if type(t.SetTexelSnappingBias) == "function" then pcall(t.SetTexelSnappingBias, t, 0) end
-    return t
-  end
+  local bg = f:CreateTexture(nil, "OVERLAY", nil, 2)
+  bg:SetAllPoints(f)
+  bg:SetTexture(CORNER_TRI_TEX)
+  bg:SetTexCoord(tc[1], tc[2], tc[3], tc[4])
+  bg:SetVertexColor(0.04, 0.03, 0.02, 0.92)
+  disablePixelSnap(bg)
 
-  -- Dark diagonal backing + crisp colored corner triangle (zero external assets, 45-deg smooth edge)
-  for row = 0, sz - 1 do
-    addStrip("OVERLAY", 2, sz - row, row, 0.04, 0.03, 0.02, 0.92)
-  end
   local fillSz = math.max(3, sz - 2)
-  for row = 0, fillSz - 1 do
-    addStrip("OVERLAY", 3, fillSz - row, row, color[1], color[2], color[3], color[4] or 1)
-  end
-  f.corner = corner
+  local fg = f:CreateTexture(nil, "OVERLAY", nil, 3)
+  fg:SetSize(fillSz, fillSz)
+  fg:SetPoint(pt, f, pt, 0, 0)
+  fg:SetTexture(CORNER_TRI_TEX)
+  fg:SetTexCoord(tc[1], tc[2], tc[3], tc[4])
+  fg:SetVertexColor(color[1], color[2], color[3], color[4] or 1)
+  disablePixelSnap(fg)
+
+  f.bg = bg
+  f.fg = fg
+  f.corner = pt
   f.color = color
   f:Hide()
   return f
@@ -2171,8 +2219,8 @@ function Compat.ApplySourceBadges(slot, entry, showBagBadge)
   if slot.srcBadgeMail then slot.srcBadgeMail:SetShown(hasMail) end
 end
 
-local realmIndexCacheKey = nil
-local realmIndexCacheList = nil
+local REALM_CACHE_MAX = 4
+local realmIndexCache = {}
 
 local function getSourceRev(src, opts)
   if opts.localSource == src then
@@ -2203,10 +2251,19 @@ function Compat.CollectRealmItems(opts)
     revBag, revBank, revMail, unify and "1" or "0", tostring(charFilter or ""),
     tostring(ns.RealmKey and ns.RealmKey() or ""))
 
-  local baseList
-  if realmIndexCacheKey == cacheKey and realmIndexCacheList then
-    baseList = realmIndexCacheList
-  else
+  local baseList = nil
+  for idx = 1, #realmIndexCache do
+    local entry = realmIndexCache[idx]
+    if entry.key == cacheKey then
+      baseList = entry.list
+      if idx > 1 then
+        table.remove(realmIndexCache, idx)
+        table.insert(realmIndexCache, 1, entry)
+      end
+      break
+    end
+  end
+  if not baseList then
     local out = {}
     local byItem = {}
 
@@ -2354,8 +2411,10 @@ function Compat.CollectRealmItems(opts)
       return a._low < b._low
     end)
 
-    realmIndexCacheKey = cacheKey
-    realmIndexCacheList = out
+    table.insert(realmIndexCache, 1, { key = cacheKey, list = out })
+    while #realmIndexCache > REALM_CACHE_MAX do
+      table.remove(realmIndexCache)
+    end
     baseList = out
   end
 

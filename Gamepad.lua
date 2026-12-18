@@ -33,7 +33,7 @@ local TOKEN_TO_KEY = {
   a = "PAD1", b = "PAD2", x = "PAD3", y = "PAD4",
   lb = "PADLSHOULDER", rb = "PADRSHOULDER",
   lt = "PADLTRIGGER", rt = "PADRTRIGGER",
-  r3 = "PADRSTICK",
+  l3 = "PADLSTICK", r3 = "PADRSTICK",
 }
 
 local HANDLED_KEYS = {
@@ -42,8 +42,9 @@ local HANDLED_KEYS = {
   PAD1 = "PAD1", PAD2 = "PAD2", PAD3 = "PAD3", PAD4 = "PAD4",
   PADLSHOULDER = "PADLSHOULDER", PADRSHOULDER = "PADRSHOULDER",
   PADLTRIGGER = "PADLTRIGGER", PADRTRIGGER = "PADRTRIGGER",
-  PADRSTICK = "PADRSTICK",
+  PADLSTICK = "PADLSTICK", PADRSTICK = "PADRSTICK",
   PADRSTICKLEFT = "PADRSTICKLEFT", PADRSTICKRIGHT = "PADRSTICKRIGHT",
+  PADRSTICKUP = "PADRSTICKUP", PADRSTICKDOWN = "PADRSTICKDOWN",
 }
 
 local KEY_TO_TOKEN = {
@@ -60,6 +61,7 @@ local KEY_TO_TOKEN = {
   [GAMEPAD_SHOULDER_RIGHT or "PADRSHOULDER"] = "rb",
   [GAMEPAD_TRIGGER_LEFT or "PADLTRIGGER"] = "lt",
   [GAMEPAD_TRIGGER_RIGHT or "PADRTRIGGER"] = "rt",
+  PADLSTICK = "l3",
   PADRSTICK = "r3",
 }
 
@@ -255,6 +257,9 @@ function Gamepad:EnsureCatcher()
           if math.abs(x) >= math.abs(y) then
             Gamepad.rStickNextAt = now + 0.24
             Gamepad:DispatchKey(x > 0 and "PADRSTICKRIGHT" or "PADRSTICKLEFT")
+          else
+            Gamepad.rStickNextAt = now + 0.16
+            Gamepad:DispatchKey(y > 0 and "PADRSTICKUP" or "PADRSTICKDOWN")
           end
           return
         end
@@ -443,12 +448,12 @@ function Gamepad:HookOnScreenKeyboard()
   local kb = _G.ClassicConsoleGamepadUIKeyboard
   if type(kb) == "table" and type(kb.HookScript) == "function" then
     self.kbHooked = true
-    kb:HookScript("OnShow", function() Gamepad:SyncBridge() end)
+    kb:HookScript("OnShow", function() Gamepad:SyncBridge(true) end)
     kb:HookScript("OnHide", function()
       if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
-        C_Timer.After(0.05, function() Gamepad:SyncBridge() end)
+        C_Timer.After(0.05, function() Gamepad:SyncBridge(true) end)
       else
-        Gamepad:SyncBridge()
+        Gamepad:SyncBridge(true)
       end
     end)
   end
@@ -456,22 +461,26 @@ end
 
 function Gamepad:HookBlockingOverlays()
   self.hookedOverlays = self.hookedOverlays or {}
+  local allHooked = true
   for _, name in ipairs(BLOCKING_OVERLAYS) do
     if not self.hookedOverlays[name] then
       local f = _G[name]
       if type(f) == "table" and type(f.HookScript) == "function" then
         self.hookedOverlays[name] = true
-        f:HookScript("OnShow", function() Gamepad:SyncBridge() end)
+        f:HookScript("OnShow", function() Gamepad:SyncBridge(true) end)
         f:HookScript("OnHide", function()
           if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
-            C_Timer.After(0.05, function() Gamepad:SyncBridge() end)
+            C_Timer.After(0.05, function() Gamepad:SyncBridge(true) end)
           else
-            Gamepad:SyncBridge()
+            Gamepad:SyncBridge(true)
           end
         end)
+      else
+        allHooked = false
       end
     end
   end
+  self._allOverlaysHooked = allHooked
 end
 
 function Gamepad:SyncPassiveDetectors(activeTarget, padMode)
@@ -487,32 +496,51 @@ function Gamepad:SyncPassiveDetectors(activeTarget, padMode)
   end
 end
 
-function Gamepad:SyncBridge()
-  self:HookOnScreenKeyboard()
-  self:HookBlockingOverlays()
+function Gamepad:MarkBridgeDirty()
+  self._bridgeDirty = true
+end
+
+function Gamepad:SyncBridge(force)
+  if force then self._bridgeDirty = true end
+  if not self.kbHooked then self:HookOnScreenKeyboard() end
+  if not self._allOverlaysHooked then self:HookBlockingOverlays() end
   if ns.Compat.InCombat() then
-    self:SyncCatcher(false, false)
-    self:SyncPassiveDetectors()
+    if self._lastBridgeKey ~= "combat" or self._bridgeDirty then
+      self._lastBridgeKey = "combat"
+      self._bridgeDirty = false
+      self:SyncCatcher(false, false)
+      self:SyncPassiveDetectors()
+    end
     return
   end
   local target = self:ActiveTarget()
   local padMode = ns.Compat.IsGamepadMode()
-  self:SyncPassiveDetectors(target, padMode)
   if not padMode and self.selectedNode ~= nil then
     self:ClearSelection()
   end
   local isPad = (target ~= nil) and padMode
-  local wanted = isPad and (not shouldYieldPad())
+  local yield = isPad and shouldYieldPad() or false
+  local wanted = isPad and (not yield)
   local wantedEscapeOnly = isPad and (not wanted) and (focusedPadBankEditBox() ~= nil)
-  self:SyncCatcher(wanted or wantedEscapeOnly, wanted)
-  if wanted then
-    local pad = self:EnsureBridge()
-    if pad then
-      if not pad:IsShown() then pad:Show()
-      elseif self:BindingsLost() then self:QueueReclaim() end
+  local stateKey = string.format("%s|%s|%s|%s",
+    tostring(target), padMode and "1" or "0",
+    wanted and "1" or "0", wantedEscapeOnly and "1" or "0")
+  if self._lastBridgeKey ~= stateKey or self._bridgeDirty then
+    self._lastBridgeKey = stateKey
+    self._bridgeDirty = false
+    self:SyncPassiveDetectors(target, padMode)
+    self:SyncCatcher(wanted or wantedEscapeOnly, wanted)
+    if wanted then
+      local pad = self:EnsureBridge()
+      if pad then
+        if not pad:IsShown() then pad:Show()
+        elseif self:BindingsLost() then self:QueueReclaim() end
+      end
+    elseif self.bridge and self.bridge:IsShown() then
+      self.bridge:Hide()
     end
-  elseif self.bridge and self.bridge:IsShown() then
-    self.bridge:Hide()
+  elseif wanted and self.bridge and self.bridge:IsShown() and self:BindingsLost() then
+    self:QueueReclaim()
   end
 end
 
@@ -695,19 +723,43 @@ function Gamepad:SyncSelection()
   return true
 end
 
+local collectScratch = {}
+local collectRow = {}
+local collectX = {}
+
+local function clearCollectScratch()
+  for i = #collectScratch, 1, -1 do
+    local n = collectScratch[i]
+    collectRow[n] = nil
+    collectX[n] = nil
+    collectScratch[i] = nil
+  end
+end
+
 function Gamepad:SelectNode(host, node)
   self:ClearSelection()
   if not host or not node or not isVisible(node) then return end
   self.selectedHost = host
   self.selectedNode = node
+  if type(host.pbkOnSelectNode) == "function" then
+    pcall(host.pbkOnSelectNode, node)
+  end
   positionMark(host, node)
   fireScript(node, "OnEnter")
 end
 
 function Gamepad:CollectNodes(host)
   local root = (type(host) == "table" and type(host.pbkPopup) == "table" and isVisible(host.pbkPopup)) and host.pbkPopup or host
-  local list = {}
-  local function visit(frame)
+  clearCollectScratch()
+  local list = collectScratch
+  local visit
+  local function visitChildren(...)
+    local n = select("#", ...)
+    for i = 1, n do
+      visit((select(i, ...)))
+    end
+  end
+  visit = function(frame)
     if not isVisible(frame) then return end
     if frame.pbkSkipPad then return end
     local enabled = (type(frame.IsEnabled) ~= "function") or frame:IsEnabled()
@@ -719,20 +771,23 @@ function Gamepad:CollectNodes(host)
     if enabled and interactive and (targetRect:GetWidth() or 0) > 0 and (targetRect:GetHeight() or 0) > 0
         and not (frame.IsProtected and frame:IsProtected()) then
       list[#list + 1] = frame
+      local cx, cy = targetRect:GetCenter()
+      collectRow[frame] = cy and math.floor(cy / 10) or nil
+      collectX[frame] = cx or 0
     end
     if type(frame.GetChildren) == "function" then
-      for _, child in ipairs({ frame:GetChildren() }) do visit(child) end
+      visitChildren(frame:GetChildren())
     end
   end
   visit(root)
   table.sort(list, function(a, b)
-    local ra, rb = getHighlightTarget(a), getHighlightTarget(b)
-    local ax, ay = ra:GetCenter()
-    local bx, by = rb:GetCenter()
-    if not ay or not by then return false end
-    local rowA, rowB = math.floor(ay / 10), math.floor(by / 10)
+    local rowA, rowB = collectRow[a], collectRow[b]
+    if rowA == nil or rowB == nil then
+      if rowA == rowB then return false end
+      return rowA ~= nil
+    end
     if rowA ~= rowB then return rowA > rowB end
-    return (ax or 0) < (bx or 0)
+    return collectX[a] < collectX[b]
   end)
   return list
 end
@@ -800,6 +855,35 @@ local function findDirectional(nodes, current, key)
   return best
 end
 
+local function findRowWrap(nodes, current, key)
+  local cL, cR, cB, cT = nodeRect(current)
+  if not cL then return nil end
+  local cCy = (cB + cT) * 0.5
+  local rowTol = math.max(12, (cT - cB) * 0.6)
+  local best, bestX = nil, nil
+  for _, n in ipairs(nodes) do
+    if n ~= current then
+      local nL, nR, nB, nT = nodeRect(n)
+      if nL then
+        local nCy = (nB + nT) * 0.5
+        if intervalGap(cB, cT, nB, nT) == 0 and math.abs(nCy - cCy) <= rowTol then
+          local nCx = (nL + nR) * 0.5
+          if key == "PADDRIGHT" then
+            if not best or nCx < bestX then
+              best, bestX = n, nCx
+            end
+          elseif key == "PADDLEFT" then
+            if not best or nCx > bestX then
+              best, bestX = n, nCx
+            end
+          end
+        end
+      end
+    end
+  end
+  return best
+end
+
 function Gamepad:Navigate(host, key)
   if shouldYieldPad() then return false end
   local isDir = (key == "PADDUP" or key == "PADDDOWN" or key == "PADDLEFT" or key == "PADDRIGHT")
@@ -830,7 +914,12 @@ function Gamepad:Navigate(host, key)
       self:SelectNode(host, spatial)
       return true
     end
-    if key == "PADDUP" or key == "PADDDOWN" then
+    if key == "PADDLEFT" or key == "PADDRIGHT" then
+      local wrap = findRowWrap(nodes, node, key)
+      if wrap then
+        self:SelectNode(host, wrap)
+      end
+    elseif key == "PADDUP" or key == "PADDDOWN" then
       local nextIdx = idx + (key == "PADDUP" and -1 or 1)
       if nextIdx < 1 then nextIdx = #nodes elseif nextIdx > #nodes then nextIdx = 1 end
       self:SelectNode(host, nodes[nextIdx])
@@ -884,9 +973,9 @@ function Gamepad:Attach(frame, handler)
   end
   frame:HookScript("OnHide", function(f)
     if self.selectedHost == f then self:ClearSelection() end
-    self:SyncBridge()
+    self:SyncBridge(true)
   end)
-  frame:HookScript("OnShow", function() self:SyncBridge() end)
+  frame:HookScript("OnShow", function() self:SyncBridge(true) end)
 end
 
 function Gamepad:OnCombatChanged(inCombat)
@@ -898,5 +987,5 @@ function Gamepad:OnCombatChanged(inCombat)
       end
     end
   end
-  self:SyncBridge()
+  self:SyncBridge(true)
 end

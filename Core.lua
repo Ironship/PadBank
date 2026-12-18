@@ -4,7 +4,7 @@ local ADDON, ns = ...
 ns.ADDON = ADDON
 ns.VERSION = (type(C_AddOns) == "table" and type(C_AddOns.GetAddOnMetadata) == "function" and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
   or (type(GetAddOnMetadata) == "function" and GetAddOnMetadata(ADDON, "Version"))
-  or "0.1.16"
+  or "0.1.17"
 
 local DEFAULTS = {
   enabled = true,
@@ -218,68 +218,6 @@ function ns.GetRealmBanks()
   return list, totalGold
 end
 
-function ns.SearchAllBanks(query)
-  local q = ns.Compat.LowerUTF8(tostring(query or ""):match("^%s*(.-)%s*$") or "")
-  if q == "" then return {} end
-  local results = {}
-  local banks = ns.GetRealmBanks()
-  for _, b in ipairs(banks) do
-    local byID = {}
-    for _, it in ipairs(b.items or {}) do
-      if it.name and ns.Compat.LowerUTF8(it.name):find(q, 1, true) then
-        local existing = byID[it.id]
-        if existing then
-          existing.count = existing.count + (tonumber(it.count) or 1)
-        else
-          local entry = {
-            owner = b.name,
-            class = b.class,
-            isWarband = false,
-            id = it.id,
-            name = it.name,
-            icon = it.icon,
-            link = it.link,
-            quality = it.quality or 1,
-            count = tonumber(it.count) or 1,
-          }
-          byID[it.id] = entry
-          results[#results + 1] = entry
-        end
-      end
-    end
-  end
-  if type(ns.db and ns.db.warband) == "table" then
-    local byID = {}
-    for _, it in ipairs(ns.db.warband.items or {}) do
-      if it.name and ns.Compat.LowerUTF8(it.name):find(q, 1, true) then
-        local existing = byID[it.id]
-        if existing then
-          existing.count = existing.count + (tonumber(it.count) or 1)
-        else
-          local entry = {
-            owner = ns.L("vaultWarband"),
-            class = nil,
-            isWarband = true,
-            id = it.id,
-            name = it.name,
-            icon = it.icon,
-            link = it.link,
-            quality = it.quality or 1,
-            count = tonumber(it.count) or 1,
-          }
-          byID[it.id] = entry
-          results[#results + 1] = entry
-        end
-      end
-    end
-  end
-  table.sort(results, function(a, b)
-    if a.count ~= b.count then return a.count > b.count end
-    return ns.Compat.LowerUTF8(a.name) < ns.Compat.LowerUTF8(b.name)
-  end)
-  return results
-end
-
 function ns.UpdateInputHints()
   if ns.Panel and ns.Panel.UpdateInputHints then
     ns.Panel:UpdateInputHints()
@@ -382,6 +320,7 @@ local registeredEvents = {
   "ACCOUNT_MONEY",
   "BAG_UPDATE_DELAYED",
   "ITEM_LOCK_CHANGED",
+  "GET_ITEM_INFO_RECEIVED",
   "PLAYER_MONEY",
   "CURSOR_CHANGED",
   "LOOT_OPENED",
@@ -434,11 +373,18 @@ events:SetScript("OnEvent", function(_, event, arg1)
   end
 
   if event == "BANKFRAME_OPENED" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and isBankInteraction(arg1)) then
-    local alreadyShown = ns.bankOpen and ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown()
+    local wasOpen = ns.bankOpen
+    local alreadyShown = wasOpen and ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown()
     ns.bankOpen = true
-    ns.SaveLiveBankSnapshot()
+    if not wasOpen then
+      if ns.Compat and ns.Compat.InvalidateBindCache then ns.Compat.InvalidateBindCache() end
+      if ns.Engine and ns.Engine.InvalidateSortCache then ns.Engine:InvalidateSortCache() end
+      ns.SaveLiveBankSnapshot()
+    end
     if alreadyShown then
-      if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
+      return
+    end
+    if wasOpen and ns.Panel and ns.Panel.showingBlizzard then
       return
     end
     if ns.db and ns.db.enabled and ns.db.autoOpen and ns.Panel and ns.Panel.ShowForBank then
@@ -469,7 +415,8 @@ events:SetScript("OnEvent", function(_, event, arg1)
   end
 
   if event == "BANKFRAME_CLOSED" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and isBankInteraction(arg1)) then
-    if ns.bankOpen then ns.SaveLiveBankSnapshot() end
+    if not ns.bankOpen then return end
+    ns.SaveLiveBankSnapshot()
     ns.bankOpen = false
     if ns.Engine and ns.Engine.OnBankClosed then ns.Engine:OnBankClosed() end
     if ns.Panel and ns.Panel.OnBankClosed then ns.Panel:OnBankClosed() end
@@ -486,10 +433,26 @@ events:SetScript("OnEvent", function(_, event, arg1)
   if event == "PLAYERBANKSLOTS_CHANGED" or event == "PLAYERBANKBAGSLOTS_CHANGED"
       or event == "PLAYERREAGENTBANKSLOTS_CHANGED" or event == "BANK_TABS_CHANGED"
       or event == "BANK_TAB_SETTINGS_UPDATED" or event == "BAG_UPDATE_DELAYED" then
+    if ns.Compat and ns.Compat.InvalidateBindCache then ns.Compat.InvalidateBindCache() end
     if ns.bankOpen then queueSnapshot() end
     if ns.Engine and ns.Engine.OnBankUpdate then ns.Engine:OnBankUpdate() end
     if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
       ns.Panel:RequestRefresh()
+    end
+    return
+  end
+
+  if event == "GET_ITEM_INFO_RECEIVED" then
+    if arg2 == false then return end
+    if ns.Compat and ns.Compat.InvalidateBindCache then ns.Compat.InvalidateBindCache() end
+    if ns.Engine and ns.Engine.InvalidateSortCache then ns.Engine:InvalidateSortCache() end
+    if ns.bankOpen then queueSnapshot() end
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+      ns.ScheduleOnce("pbk_iteminfo", 0.10, function()
+        if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+          ns.Panel:RequestRefresh()
+        end
+      end)
     end
     return
   end
@@ -545,10 +508,10 @@ events:SetScript("OnEvent", function(_, event, arg1)
         end
       end
       if ns.Panel.CloseItemMenu then pcall(ns.Panel.CloseItemMenu, ns.Panel) end
-      if ns.Panel.frame and ns.Panel.frame:IsShown() then
-        if ns.Panel.UpdateChrome then pcall(ns.Panel.UpdateChrome, ns.Panel) end
-        if ns.Panel.UpdateTrayText then pcall(ns.Panel.UpdateTrayText, ns.Panel) end
-      end
+    end
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+      if ns.Panel.UpdateChrome then pcall(ns.Panel.UpdateChrome, ns.Panel) end
+      if ns.Panel.UpdateTrayText then pcall(ns.Panel.UpdateTrayText, ns.Panel) end
     end
     return
   end

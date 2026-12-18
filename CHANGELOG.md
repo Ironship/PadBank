@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.17
+
+- **Unified 4-Tab Layout (`Vault | Transfer | Alts | Settings`)**:
+  - Merged the *Deposit* and *Withdraw* side tabs into a single **Transfer** tab with a segmented `→ Deposit` / `← Withdraw` direction toggle in the top bar (preserving `"deposit"`/`"withdraw"` aliases in `SelectTab`).
+  - Added a **Container Target Strip** (*Vault* / *Reagent* / *Warband*) above the Transfer profession tiles and switched profession tile styling to theme-aware palette colors.
+- **Scrollable 588-Slot Vault, Sticky Bank Tabs, Alt Banner & Action Drawer**:
+  - Wrapped the Vault grid in a `ScrollFrame` (mouse wheel, D-Pad auto-scroll, and Right-Stick scrolling) capped to fit comfortably on-screen for 5–8 bank tab / 588-slot layouts.
+  - Moved the Bank Tab filter strip (with an *All* pill) to a sticky bar at the top of the Vault pane above the scroll viewport, giving the bottom item inspector full width.
+  - Styled the Alt view header as a sticky banner with class-colored character name, capacity, and `[B]` Back button (restoring focus to the selected alt row on exit), docked the item action menu on the right edge, and added the unified `CornerTri.tga` Source Legend to *Alts* / *Global Search*.
+- **Gamepad UX**:
+  - Added **`L3` (`PADLSTICK`)** quick zone jump across *Vault*, *Transfer*, and *Alts*, **Right-Stick vertical** paging/scrolling, layered **`B` (`PAD2`)** filter/alt back before closing the bank, **`Y` (`PAD4`)** direction flip on *Transfer* when not focused on an occupied slot, horizontal row wrapping on D-Pad edges, skipping of inactive `0`-count profession tiles, and kept the `CloseButton` accessible in combat.
+- **Performance, Memory/GC & Engine Fixes**:
+  - Rewrote `Engine:NeedsSort()` as an `O(N)` cached pass, throttled `lastActionTime` during `pendingMove`/lock waits in `Engine:Step()`, added `ilvl` tie-breaking to *Quality* sorting, and protected Reagent Bank (`-3`) from having reagents pulled out during regular bank combines.
+  - Cached `GetBagItemBindState`, upgraded `realmIndexCache` to a 4-entry LRU, replaced 18-strip corner badges with 2-texture `Media/CornerTri.tga` badges, reused scratch tables in `Gamepad:CollectNodes()` (fixing `nil` comparator ordering), throttled `SyncBridge`, coalesced double bank open/close refreshes, registered `GET_ITEM_INFO_RECEIVED`, removed dead `ns.SearchAllBanks`, and guarded `GetWidth()`/`GetHeight()` fallbacks with `posDim` to prevent first-open layout glitches.
+
 ## 0.1.16
 
 - **Grey Out Unavailable Buttons Across Vault, Deposit & Withdraw**:
