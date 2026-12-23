@@ -1821,7 +1821,8 @@ function Compat.GetNextBankPurchase(vaultType)
     local totalSlots = Compat.GetTotalBankBagSlots()
     local isFull = (full == true or full == 1) or (totalSlots > 0 and numSlots >= totalSlots)
     if not isFull then
-      local cost = tonumber(GetBankSlotCost(numSlots)) or 0
+      local rawCost = GetBankSlotCost(numSlots)
+      local cost = tonumber(rawCost) or 0
       return { canBuy = true, cost = cost, mode = "slot", numPurchased = numSlots, totalSlots = totalSlots }
     end
   end
@@ -2148,7 +2149,11 @@ function Compat.IconMarkup(path, size)
   return string.format("|T%s:%d:%d:0:0:64:64:5:59:5:59|t", s, size, size)
 end
 
-local clientTOC = (type(GetBuildInfo) == "function" and tonumber(select(4, GetBuildInfo()))) or 0
+local clientTOC = 0
+if type(GetBuildInfo) == "function" then
+  local _, _, _, rawTOC = GetBuildInfo()
+  clientTOC = tonumber(rawTOC) or 0
+end
 local INSCRIPTION_ICON = (clientTOC > 0 and clientTOC < 30000)
   and "Interface\\Icons\\INV_Scroll_03"
   or "Interface\\Icons\\INV_Inscription_Tradeskill01"
