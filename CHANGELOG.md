@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.18
+
+- **Fixed Broken Icons & Missing Glyphs**:
+  - Replaced unsupported `→` (`U+2192`) and `←` (`U+2190`) glyphs in the Transfer direction toggles and Alts *Back* button with crisp texture icons (`Media/Actions/deposit.tga`, `Media/Actions/withdraw.tga`, and `UI-SpellbookIcon-PrevPage-Up`) so Western WoW fonts no longer show missing-glyph boxes.
+  - Replaced `•` (`U+2022`) in Alts view titles with the Latin-1 `·` (`U+00B7`) separator used across the suite.
+  - Switched the Inscription profession tile icon to `INV_Scroll_03` on pre-WotLK clients (`< 30000`) instead of `INV_Inscription_Tradeskill01` (fixing the missing green square on Classic Era, WoW Forever, and TBC Anniversary).
+  - Updated `Compat.IconMarkup` to keep all `Media/` custom TGA icons uncropped.
+- **Classic Bank Bag Slots Bar & Dedicated Buy Slot/Tab Button**:
+  - Added a custom 64×64 warm-bronze padlock icon (`Media/Lock.tga`) and a full Classic bank bag slots bar in the Vault header showing equipped bank bags (with free-slot counts and click-to-filter), empty unlocked bag slots (highlighting gold when dragging/holding a bag), and locked unpurchased slots.
+  - Supports equipping, swapping, and picking up/unequipping bank bags via drag-and-drop, click with cursor bag, or gamepad `[Y]` (`PAD4`).
+  - Added a dedicated right-aligned **Buy Slot / Tab** button with live colored gold cost (red when short on gold, double-click/press confirmation, and clickable even when unaffordable so the status tray shows the required cost).
+  - Hardened hybrid Classic vs. `C_Bank` tabs detection, added `BANK_BAG_SLOT_FLAGS_UPDATED` handling, added stale `filterTabIdx` reset when unequipping a filtered bag, and added localized strings across all 11 locale tables.
+
 ## 0.1.17
 
 - **Unified 4-Tab Layout (`Vault | Transfer | Alts | Settings`)**:

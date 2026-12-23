@@ -1114,20 +1114,28 @@ function Engine:HandleBuySlot()
   if not info or not info.canBuy then return false end
   local money = (type(GetMoney) == "function" and GetMoney()) or 0
   if money < info.cost then
+    self.buyArmedUntil = 0
     ns.Compat.PlaySound("warn")
     self.statusText = ns.L("statusNeedGold", ns.Compat.FormatMoney(info.cost))
     if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
+    if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
     return false
   end
   local now = GetTime()
   if self:IsBuyArmed() then
     self.buyArmedUntil = 0
-    ns.Compat.PurchaseNextBankSlot(self.vaultType)
-    ns.Compat.PlaySound("coin")
-    self.lastSummary = ns.L("statusBoughtSlot")
-    self.statusText = self.lastSummary
-    if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
-    return true
+    local ok = ns.Compat.PurchaseNextBankSlot(self.vaultType)
+    if ok then
+      ns.Compat.PlaySound("coin")
+      self.lastSummary = ns.L("statusBoughtSlot")
+      self.statusText = self.lastSummary
+      if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
+      ns.ScheduleOnce("pbk_buy_refresh", 0.15, function()
+        if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
+      end)
+      return true
+    end
+    return false
   end
   self.buyArmedUntil = now + 4.0
   ns.Compat.PlaySound("warn")

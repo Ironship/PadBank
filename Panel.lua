@@ -1498,21 +1498,28 @@ local function buildVaultHero(heroPane, topBar)
     ui.catBtns[i] = b
   end
 
-  -- Sticky Bank Tab Strip above ScrollFrame (shown whenever #tabs > 1)
+  -- Sticky Bank Tab / Classic Bag Slot Strip above ScrollFrame
   local tabBar = CreateFrame("Frame", nil, heroPane)
-  tabBar:SetHeight(24)
+  tabBar:SetHeight(28)
   tabBar:SetPoint("TOPLEFT", heroPane, "TOPLEFT", 0, 0)
   tabBar:SetPoint("TOPRIGHT", heroPane, "TOPRIGHT", 0, 0)
   tabBar:Hide()
   ui.tabBar = tabBar
 
-  local tabAllBtn = makeQuietToolBtn(tabBar, 46, 22, function()
+  local tabAllBtn = makeQuietToolBtn(tabBar, 46, 24, function()
     Panel.filterTabIdx = nil
     ns.Compat.PlaySound("click")
     Panel:Refresh()
   end)
   tabAllBtn:SetPoint("LEFT", tabBar, "LEFT", 0, 0)
   ui.tabAllBtn = tabAllBtn
+
+  local tabBuyBtn = makeQuietToolBtn(tabBar, 96, 24, function()
+    ns.Engine:HandleBuySlot()
+  end)
+  tabBuyBtn:SetPoint("RIGHT", tabBar, "RIGHT", 0, 0)
+  tabBuyBtn:Hide()
+  ui.tabBuyBtn = tabBuyBtn
 
   -- BOTTOM COMPACT FOOTER (46px): Full-width Inspector Strip
   local footer = CreateFrame("Frame", nil, heroPane)
@@ -1639,6 +1646,136 @@ local function buildVaultHero(heroPane, topBar)
     b.pbkHover = attachSlotHover(b)
     b:Hide()
     ui.tabBtns[i] = b
+  end
+
+  -- Classic bank bag slots (equipped, empty unlocked, and locked purchasable slots with padlock icon)
+  ui.bagSlotBtns = {}
+  for i = 1, 10 do
+    local okB, b = pcall(CreateFrame, "Button", nil, tabBar, "BackdropTemplate")
+    if not okB or type(b) ~= "table" then b = CreateFrame("Button", nil, tabBar) end
+    b:SetSize(28, 26)
+    b.pbkBaseBg = COLOR.rowBg
+    b.pbkBaseBd = COLOR.rowBd
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:RegisterForDrag("LeftButton")
+    if type(b.SetBackdrop) == "function" then
+      b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+      b:SetBackdropColor(unpack(COLOR.rowBg))
+      b:SetBackdropBorderColor(unpack(COLOR.rowBd))
+      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+        ns.Compat.RegisterThemedBackdrop(b, "rowBg", "rowBd", { bgField = "pbkBaseBg", bdField = "pbkBaseBd" })
+      end
+    end
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetSize(20, 20)
+    b.icon:SetPoint("CENTER", 0, 0)
+    b.free = setShadow(ns.Fonts:String(b, "OVERLAY", "Number"))
+    b.free:SetPoint("BOTTOMRIGHT", -1, 1)
+    b.free:SetJustifyH("RIGHT")
+    b.free:SetTextColor(unpack(COLOR.cream))
+    b.pbkClassicBagSlot = true
+    b:SetScript("OnMouseDown", function()
+      if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+    end)
+    b:SetScript("OnDragStart", function(selfBtn)
+      local meta = selfBtn.pbkBagSlotMeta
+      if meta and meta.purchased and meta.hasBag and meta.invSlotID and ns.bankOpen and not ns.Compat.InCombat() then
+        ns.Compat.InteractBankBagSlot(meta.invSlotID, true, true)
+        Panel:RequestRefresh()
+      end
+    end)
+    b:SetScript("OnReceiveDrag", function(selfBtn)
+      local meta = selfBtn.pbkBagSlotMeta
+      if meta and meta.purchased and meta.invSlotID and ns.bankOpen and not ns.Compat.InCombat() then
+        ns.Compat.InteractBankBagSlot(meta.invSlotID, meta.hasBag, false)
+        ns.Compat.PlaySound("click")
+        Panel:RequestRefresh()
+      end
+    end)
+    b:SetScript("OnClick", function(selfBtn)
+      local meta = selfBtn.pbkBagSlotMeta
+      if not meta then return end
+      if not meta.purchased then
+        ns.Engine:HandleBuySlot()
+        return
+      end
+      if type(CursorHasItem) == "function" and CursorHasItem() and meta.invSlotID and ns.bankOpen then
+        ns.Compat.InteractBankBagSlot(meta.invSlotID, meta.hasBag, false)
+        ns.Compat.PlaySound("click")
+        Panel:RequestRefresh()
+        return
+      end
+      if meta.hasBag and meta.tabIndex then
+        if Panel.filterTabIdx == meta.tabIndex then Panel.filterTabIdx = nil
+        else Panel.filterTabIdx = meta.tabIndex end
+        ns.Compat.PlaySound("click")
+        Panel:Refresh()
+        return
+      end
+      ns.Engine.statusText = ns.L("bankBagSlotEmptyTip")
+      Panel:UpdateTrayText()
+      ns.Compat.PlaySound("click")
+    end)
+    b:SetScript("OnEnter", function(selfBtn)
+      local meta = selfBtn.pbkBagSlotMeta
+      if not meta then return end
+      if meta.purchased and meta.hasBag then
+        local bName = meta.name or ("Bag " .. tostring(meta.slotIdx or ""))
+        Panel.hoverTip = string.format("%s (%d / %d %s)", bName, meta.free or 0, meta.slots or 0, ns.L("lblFree"))
+        Panel:UpdateTrayText()
+        if GameTooltip and not ns.Compat.IsGamepadMode() then
+          GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+          local okInv = meta.invSlotID and pcall(GameTooltip.SetInventoryItem, GameTooltip, "player", meta.invSlotID)
+          if not okInv then GameTooltip:SetText(bName, 1, 0.85, 0.30) end
+          GameTooltip:AddLine(string.format("%d / %d %s", meta.free or 0, meta.slots or 0, ns.L("lblFree")), 0.90, 0.88, 0.80)
+          GameTooltip:AddLine(ns.L("bankBagSlotFilterTip"), 0.72, 0.86, 0.72)
+          GameTooltip:Show()
+        end
+      elseif meta.purchased then
+        local title = ns.L("bankBagSlotEmpty", meta.slotIdx or 0)
+        Panel.hoverTip = title
+        Panel:UpdateTrayText()
+        if GameTooltip and not ns.Compat.IsGamepadMode() then
+          GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+          GameTooltip:SetText(title, 1, 0.85, 0.30)
+          GameTooltip:AddLine(ns.L("bankBagSlotEmptyTip"), 0.90, 0.88, 0.80, true)
+          GameTooltip:Show()
+        end
+      else
+        local buyInfo = ns.bankOpen and ns.Compat.GetNextBankPurchase(ns.Engine.vaultType) or nil
+        local title = ns.L("bankBagSlotLocked")
+        Panel.hoverTip = buyInfo and (title .. " (" .. ns.Compat.FormatMoneyCompact(buyInfo.cost) .. ")") or title
+        Panel:UpdateTrayText()
+        if GameTooltip and not ns.Compat.IsGamepadMode() then
+          GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+          GameTooltip:SetText(title, 0.96, 0.40, 0.36)
+          if buyInfo then
+            GameTooltip:AddLine(ns.L("bankBagSlotLockedTip", ns.Compat.FormatMoney(buyInfo.cost)), 0.92, 0.88, 0.78)
+            local money = (type(GetMoney) == "function" and GetMoney()) or 0
+            if money >= (tonumber(buyInfo.cost) or 0) then
+              GameTooltip:AddLine(ns.L("bankBagSlotBuyHint"), 0.45, 0.94, 0.50)
+            else
+              GameTooltip:AddLine(ns.L("statusNeedGold", ns.Compat.FormatMoney(buyInfo.cost)), 0.96, 0.34, 0.32)
+            end
+          end
+          GameTooltip:Show()
+        end
+      end
+      if type(selfBtn.SetBackdropBorderColor) == "function" then
+        selfBtn:SetBackdropBorderColor(1, 0.85, 0.30, 1)
+      end
+    end)
+    b:SetScript("OnLeave", function(selfBtn)
+      Panel.hoverTip = nil
+      Panel:UpdateTrayText()
+      if GameTooltip then GameTooltip:Hide() end
+      if type(selfBtn.SetBackdropBorderColor) == "function" and selfBtn.pbkBaseBd then
+        selfBtn:SetBackdropBorderColor(unpack(selfBtn.pbkBaseBd))
+      end
+    end)
+    b.pbkHover = attachSlotHover(b)
+    b:Hide()
+    ui.bagSlotBtns[i] = b
   end
 
   local okI, ins = pcall(CreateFrame, "Frame", nil, footer, "BackdropTemplate")
@@ -2858,7 +2995,7 @@ function Panel:ComputeStableSize(fullCapacity, groupedH)
   local cols = math.max(10, math.min(18, tonumber(ns.db and ns.db.bankCols) or 14))
   local slotSz = math.max(30, math.min(46, tonumber(ns.db and ns.db.slotSize) or 36))
   local gap = 4
-  local topOffset = (self._showVaultTabBar == true) and 28 or 2
+  local topOffset = (self._showVaultTabBar == true) and 32 or 2
   local footerReserve = 52
   local maxGridH = 520
 
@@ -2889,7 +3026,7 @@ end
 function Panel:LayoutPanes(slotCount, groups)
   if not self.frame or not self.vaultHero or not self.vaultUI then return end
   local gap = 4
-  local topOffset = (self._showVaultTabBar == true) and 28 or 2
+  local topOffset = (self._showVaultTabBar == true) and 32 or 2
   local footerReserve = 52
   local maxGridH = 520
   local headerH = 18
@@ -2958,7 +3095,7 @@ function Panel:LayoutPanes(slotCount, groups)
       vui.tabBar:ClearAllPoints()
       vui.tabBar:SetPoint("TOPLEFT", self.vaultHero, "TOPLEFT", 0, 0)
       vui.tabBar:SetPoint("TOPRIGHT", self.vaultHero, "TOPRIGHT", 0, 0)
-      vui.tabBar:SetHeight(24)
+      vui.tabBar:SetHeight(28)
       vui.tabBar:SetShown(self._showVaultTabBar == true)
     end
     if vui.scrollFrame then
@@ -4043,6 +4180,11 @@ function Panel:OnPadButton(key)
       self:OpenItemMenu(sel.pbkRec, sel)
       ns.Compat.PlaySound("click")
       return true
+    elseif self.activeTab == "vault" and sel and sel.pbkClassicBagSlot and sel.pbkBagSlotMeta and sel.pbkBagSlotMeta.hasBag and ns.bankOpen then
+      ns.Compat.InteractBankBagSlot(sel.pbkBagSlotMeta.invSlotID, true, true)
+      ns.Compat.PlaySound("click")
+      self:RequestRefresh()
+      return true
     elseif self.activeTab == "transfer" then
       local onDirToggle = (sel == self.dirDepBtn or sel == self.dirWithBtn)
       if not onDirToggle and (self.transferDir or "deposit") == "deposit" and sel and sel.pbkBagRec and not sel.pbkBagRec.empty then
@@ -4178,10 +4320,10 @@ function Panel:UpdateChrome()
       end
       if b.activeBar then b.activeBar:SetShown(active) end
       local tw = (type(b.label.GetStringWidth) == "function" and b.label:GetStringWidth()) or 76
-      b:SetWidth(math.max(96, math.min(150, math.ceil(tw) + 24)))
+      b:SetWidth(math.max(96, math.min(160, math.ceil(tw) + 26)))
     end
-    paintDirBtn(self.dirDepBtn, dir == "deposit", "→ " .. ns.L("tabDeposit"))
-    paintDirBtn(self.dirWithBtn, dir == "withdraw", "← " .. ns.L("tabWithdraw"))
+    paintDirBtn(self.dirDepBtn, dir == "deposit", ns.Compat.IconMarkup(ns.Compat.ACTION_ICONS.deposit, 14) .. " " .. ns.L("tabDeposit"))
+    paintDirBtn(self.dirWithBtn, dir == "withdraw", ns.Compat.IconMarkup(ns.Compat.ACTION_ICONS.withdraw, 14) .. " " .. ns.L("tabWithdraw"))
     if self.dirFlipHint then
       if showPad then
         self.dirFlipHint:SetText(ns.Compat.KeyGlyph("PAD4", 15) .. "  " .. ns.Compat.KeyGlyph("PADLSTICK", 15))
@@ -4296,6 +4438,13 @@ function Panel:UpdateTrayText()
   end
 end
 
+local function backButtonLabel(showPad)
+  local prefix = showPad
+    and (ns.Compat.KeyGlyph("PAD2", 14) .. " ")
+    or (ns.Compat.IconMarkup("Interface\\Buttons\\UI-SpellbookIcon-PrevPage-Up", 14) .. " ")
+  return prefix .. ns.L("btnBack")
+end
+
 function Panel:UpdateInputHints()
   if not self.frame then return end
   if self.vaultUI and self.vaultUI.inspector and (not self.inspectedItem or self.inspectedItem.empty) then
@@ -4316,8 +4465,8 @@ function Panel:UpdateInputHints()
   if self.altsUI and self.altsUI.altView and self.altsUI.altView.backBtn then
     local av = self.altsUI.altView
     local showPad = ns.Compat.ShouldShowGamepadHints()
-    av.backBtn:SetText((showPad and (ns.Compat.KeyGlyph("PAD2", 14) .. " ") or "← ") .. ns.L("btnBack"))
-    av.backBtn:SetWidth(showPad and 94 or 82)
+    av.backBtn:SetText(backButtonLabel(showPad))
+    av.backBtn:SetWidth(showPad and 94 or 88)
   end
   if self.settingsView and self.settingsView.UpdateInputHints then
     self.settingsView:UpdateInputHints()
@@ -4325,7 +4474,8 @@ function Panel:UpdateInputHints()
   if self.activeTab == "vault" and self.vaultUI then
     local hasWarband = (ns.bankOpen and ns.Compat.HasWarbandBank()) or (not ns.bankOpen and type(ns.db and ns.db.warband) == "table")
     local buyInfo = ns.bankOpen and ns.Compat.GetNextBankPurchase(ns.Engine.vaultType) or nil
-    self:LayoutVaultToolbar(hasWarband, buyInfo ~= nil and buyInfo.canBuy == true, self._lastWithdrawN or 0)
+    local showBuy = (buyInfo ~= nil and buyInfo.canBuy == true)
+    self:LayoutVaultToolbar(hasWarband, showBuy and (not self._showVaultTabBar), self._lastWithdrawN or 0)
   end
   self:UpdateChrome()
   self:UpdateTrayText()
@@ -4373,6 +4523,18 @@ function Panel:RefreshCursorUI()
   if not (self.frame and self.frame:IsShown()) then return end
   if self.activeTab == "vault" and self.vaultUI then
     self:UpdateInspector(self.inspectedItem)
+    if self.vaultUI.bagSlotBtns and ns.bankOpen and (not ns.Compat.IsTabsBankClient()) and (ns.Engine.vaultType ~= "warband") then
+      local cursorBag = ns.Compat.CursorHasBagItem()
+      for _, b in ipairs(self.vaultUI.bagSlotBtns) do
+        local slot = b:IsShown() and b.pbkBagSlotMeta
+        if slot and slot.purchased and not slot.hasBag then
+          b.pbkBaseBd = cursorBag and COLOR.gold or COLOR.emptyBd
+          if type(b.SetBackdropBorderColor) == "function" then
+            b:SetBackdropBorderColor(unpack(b.pbkBaseBd))
+          end
+        end
+      end
+    end
   end
   self:UpdateTrayText()
 end
@@ -4403,6 +4565,16 @@ function Panel:Refresh()
   if tab == "vault" or tab == "transfer" then
     local showEmpty = not ns.db or ns.db.showEmptySlots ~= false
     entries, stats = ns.Engine:ScanVault(ns.Engine.vaultType, self.filterTabIdx, self.filterCat, self.searchText, showEmpty)
+    if self.filterTabIdx ~= nil then
+      local validTab = false
+      for _, t in ipairs((stats and stats.tabs) or {}) do
+        if (t.index or 0) == self.filterTabIdx then validTab = true break end
+      end
+      if not validTab then
+        self.filterTabIdx = nil
+        entries, stats = ns.Engine:ScanVault(ns.Engine.vaultType, nil, self.filterCat, self.searchText, showEmpty)
+      end
+    end
     isWarband = (ns.Engine.vaultType == "warband")
   end
 
@@ -4490,12 +4662,14 @@ function Panel:Refresh()
       if ui.scrollFrame then ui.scrollFrame:SetVerticalScroll(0) end
     end
     local tabs = (stats and stats.tabs) or {}
-    self._showVaultTabBar = (#tabs > 1)
-    if not self._showVaultTabBar then self.filterTabIdx = nil end
-    self:LayoutPanes(displayCount, groups)
+    local isClassicLiveBank = ns.bankOpen and (not ns.Compat.IsTabsBankClient()) and (not isWarband)
     local buyInfo = ns.bankOpen and ns.Compat.GetNextBankPurchase(ns.Engine.vaultType) or nil
     local showBuy = (buyInfo ~= nil and buyInfo.canBuy == true)
-    self:LayoutVaultToolbar(hasWarband, showBuy, withdrawN)
+    self._showVaultTabBar = isClassicLiveBank or (#tabs > 1) or showBuy
+    if not self._showVaultTabBar then self.filterTabIdx = nil end
+    self:LayoutPanes(displayCount, groups)
+    local showToolbarBuy = showBuy and (not self._showVaultTabBar)
+    self:LayoutVaultToolbar(hasWarband, showToolbarBuy, withdrawN)
     ui.searchBox.placeholder:SetText(ns.L("searchPlaceholder"))
 
     local catCounts = (stats and stats.catCounts) or {}
@@ -4572,14 +4746,15 @@ function Panel:Refresh()
     applyToolState(ui.utilGroup, groupDisabled, groupedOn and COLOR.hotBg or COLOR.rowBg, groupedOn and COLOR.hotBd or COLOR.rowBd, groupedOn and COLOR.gold or COLOR.cream)
     ui.utilGroup.pbkTip = ns.L("setGroupByCategory")
 
-    if showBuy then
+    if showToolbarBuy then
       local armed = ns.Engine:IsBuyArmed()
       local canAfford = (type(GetMoney) ~= "function") or (GetMoney() >= (tonumber(buyInfo.cost) or 0))
       ui.utilBuy.label:SetText(armed and "|cffffd200!|r" or icoBuy)
-      applyToolState(ui.utilBuy, (not canAfford) and (not armed),
+      applyToolState(ui.utilBuy, false,
         armed and { 0.34, 0.10, 0.09, 0.98 } or COLOR.rowBg,
-        armed and COLOR.red or COLOR.rowBd,
+        armed and COLOR.red or (canAfford and COLOR.gold or COLOR.rowBd),
         COLOR.gold)
+      ui.utilBuy:SetAlpha((canAfford or armed) and 1.0 or 0.72)
       ui.utilBuy.pbkTip = ns.L("actBuyTip") .. " (" .. ns.Compat.FormatMoneyCompact(buyInfo.cost) .. ")"
     end
 
@@ -4640,8 +4815,40 @@ function Panel:Refresh()
       s:Show()
     end
 
-    -- Sticky Bank Tabs / Bags Strip above ScrollFrame + Full-width Inspector in footer
-    local tCount = self._showVaultTabBar and math.min(#tabs, #ui.tabBtns) or 0
+    -- Sticky Bank Tabs / Classic Bag Slots Strip + Dedicated Buy Slot/Tab Button
+    local armed = showBuy and ns.Engine:IsBuyArmed() or false
+    local canAffordBuy = (not showBuy) or (type(GetMoney) ~= "function") or (GetMoney() >= (tonumber(buyInfo.cost) or 0))
+    if ui.tabBuyBtn then
+      if self._showVaultTabBar and showBuy then
+        local buyLbl
+        if armed then
+          buyLbl = "|cffffd200" .. ns.L("btnBuyConfirmShort") .. "|r " .. ns.Compat.FormatMoneyColored(buyInfo.cost, true)
+        else
+          local shortKey = (buyInfo.mode == "tab") and "btnBuyTabShort" or "btnBuySlotShort"
+          buyLbl = icoBuy .. " " .. ns.L(shortKey) .. " " .. ns.Compat.FormatMoneyColored(buyInfo.cost, canAffordBuy)
+        end
+        ui.tabBuyBtn.label:SetText(buyLbl)
+        ui.tabBuyBtn.label:SetTextColor(unpack(COLOR.cream))
+        ui.tabBuyBtn.pbkDisabled = false
+        ui.tabBuyBtn.pbkBaseBg = armed and { 0.34, 0.10, 0.09, 0.98 } or (canAffordBuy and COLOR.hotBg or COLOR.rowBg)
+        ui.tabBuyBtn.pbkBaseBd = armed and COLOR.red or (canAffordBuy and COLOR.gold or COLOR.rowBd)
+        if type(ui.tabBuyBtn.SetBackdropColor) == "function" then
+          ui.tabBuyBtn:SetBackdropColor(unpack(ui.tabBuyBtn.pbkBaseBg))
+          ui.tabBuyBtn:SetBackdropBorderColor(unpack(ui.tabBuyBtn.pbkBaseBd))
+        end
+        ui.tabBuyBtn:SetAlpha((canAffordBuy or armed) and 1.0 or 0.85)
+        ui.tabBuyBtn.pbkTip = ns.L(buyInfo.mode == "tab" and "actBuyTab" or "actBuySlot")
+          .. " (" .. ns.Compat.FormatMoneyCompact(buyInfo.cost) .. ") — " .. ns.L("actBuyTip")
+        local bw = (type(ui.tabBuyBtn.label.GetStringWidth) == "function" and ui.tabBuyBtn.label:GetStringWidth()) or 78
+        ui.tabBuyBtn:SetSize(math.max(76, math.min(156, math.ceil(bw) + 18)), 24)
+        ui.tabBuyBtn:ClearAllPoints()
+        ui.tabBuyBtn:SetPoint("RIGHT", ui.tabBar, "RIGHT", 0, 0)
+        ui.tabBuyBtn:Show()
+      else
+        ui.tabBuyBtn:Hide()
+      end
+    end
+
     if ui.tabAllBtn then
       ui.tabAllBtn.label:SetText(ns.L("catAll"))
       local allActive = (self.filterTabIdx == nil)
@@ -4653,40 +4860,145 @@ function Panel:Refresh()
         ui.tabAllBtn:SetBackdropBorderColor(unpack(ui.tabAllBtn.pbkBaseBd))
       end
       local aw = (type(ui.tabAllBtn.label.GetStringWidth) == "function" and ui.tabAllBtn.label:GetStringWidth()) or 24
-      ui.tabAllBtn:SetSize(math.max(42, math.min(64, math.ceil(aw) + 16)), 22)
+      ui.tabAllBtn:SetSize(math.max(42, math.min(64, math.ceil(aw) + 16)), 24)
       ui.tabAllBtn:ClearAllPoints()
       ui.tabAllBtn:SetPoint("LEFT", ui.tabBar, "LEFT", 0, 0)
       ui.tabAllBtn:SetShown(self._showVaultTabBar)
     end
+
     local allW = posDim(ui.tabAllBtn and ui.tabAllBtn:GetWidth(), 46)
+    local buyReserveW = (self._showVaultTabBar and showBuy and ui.tabBuyBtn and ui.tabBuyBtn:IsShown())
+      and (posDim(ui.tabBuyBtn:GetWidth(), 96) + 8) or 0
     local tGap = 3
-    local availTabW = math.max(200, (self.heroInnerW or 584) - allW - 4)
-    local tW = (tCount > 0) and math.max(36, math.min(58, math.floor((availTabW - tGap * math.max(0, tCount - 1)) / tCount))) or 48
+    local availTabW = math.max(180, (self.heroInnerW or 584) - allW - 4 - buyReserveW)
     local prevTab = ui.tabAllBtn
-    for i = 1, #ui.tabBtns do
-      local b = ui.tabBtns[i]
-      local t = tabs[i]
-      if self._showVaultTabBar and t and i <= tCount then
-        b.pbkTabIdx = t.index or i
-        b.pbkTabMeta = t
-        b.icon:SetTexture(ns.Compat.ResolveBankTabIcon(t.icon, i, isWarband))
-        b.free:SetText(tostring(t.free or 0))
-        local active = (self.filterTabIdx == b.pbkTabIdx)
-        b.pbkBaseBg = active and COLOR.hotBg or COLOR.rowBg
-        b.pbkBaseBd = active and COLOR.gold or COLOR.rowBd
-        b.free:SetTextColor(unpack(active and COLOR.gold or COLOR.cream))
-        if type(b.SetBackdropColor) == "function" then
-          b:SetBackdropColor(unpack(b.pbkBaseBg))
-          b:SetBackdropBorderColor(unpack(b.pbkBaseBd))
+
+    local function paintTabPill(b, t, idx, width, gapLeft)
+      b.pbkTabIdx = t.index or idx
+      b.pbkTabMeta = t
+      b.icon:SetTexture(ns.Compat.ResolveBankTabIcon(t.icon, idx, isWarband))
+      b.free:SetText(tostring(t.free or 0))
+      local active = (self.filterTabIdx == b.pbkTabIdx)
+      b.pbkBaseBg = active and COLOR.hotBg or COLOR.rowBg
+      b.pbkBaseBd = active and COLOR.gold or COLOR.rowBd
+      b.free:SetTextColor(unpack(active and COLOR.gold or COLOR.cream))
+      if type(b.SetBackdropColor) == "function" then
+        b:SetBackdropColor(unpack(b.pbkBaseBg))
+        b:SetBackdropBorderColor(unpack(b.pbkBaseBd))
+      end
+      b:ClearAllPoints()
+      b:SetSize(width, 24)
+      b:SetPoint("LEFT", prevTab, "RIGHT", gapLeft, 0)
+      b:Show()
+      prevTab = b
+    end
+
+    if self._showVaultTabBar and isClassicLiveBank then
+      local bagSlots, bagMeta = ns.Compat.GetClassicBankBagSlots(tabs)
+      local mainID = (type(Enum) == "table" and type(Enum.BagIndex) == "table" and Enum.BagIndex.Bank) or BANK_CONTAINER or -1
+      local mainTab, reagTab = nil, nil
+      for _, t in ipairs(tabs) do
+        if t.bagID == mainID and not mainTab then mainTab = t
+        elseif t.isReagent and not reagTab then reagTab = t end
+      end
+      if not mainTab and tabs[1] and not tabs[1].isReagent then mainTab = tabs[1] end
+
+      local nSlots = math.min(#bagSlots, #(ui.bagSlotBtns or {}))
+      local mainW = mainTab and 42 or 0
+      local reagW = reagTab and 42 or 0
+      local fixedGaps = (mainTab and 4 or 0) + (nSlots > 0 and tGap or 0) + (reagTab and tGap or 0) + math.max(0, nSlots - 1) * tGap
+      local slotW = (nSlots > 0) and math.max(24, math.min(28, math.floor((availTabW - mainW - reagW - fixedGaps) / nSlots))) or 28
+      if (mainW + reagW + fixedGaps + nSlots * slotW) > availTabW then
+        if mainTab then mainW = 36 end
+        if reagTab then reagW = 36 end
+      end
+
+      if mainTab and ui.tabBtns[1] then
+        paintTabPill(ui.tabBtns[1], mainTab, mainTab.index or 1, mainW, 4)
+      elseif ui.tabBtns[1] then
+        ui.tabBtns[1].pbkTabIdx = nil
+        ui.tabBtns[1]:Hide()
+      end
+
+      local cursorBag = ns.Compat.CursorHasBagItem()
+      for i = 1, #(ui.bagSlotBtns or {}) do
+        local b = ui.bagSlotBtns[i]
+        local slot = (i <= nSlots) and bagSlots[i] or nil
+        if slot then
+          b.pbkBagSlotMeta = slot
+          b.pbkPadFocus = true
+          if slot.purchased and slot.hasBag then
+            b.icon:SetSize(20, 20)
+            b.icon:SetTexture(slot.icon)
+            b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+            b.icon:SetVertexColor(1, 1, 1, 1)
+            b.free:SetText(tostring(slot.free or 0))
+            local active = (slot.tabIndex ~= nil and self.filterTabIdx == slot.tabIndex)
+            b.pbkBaseBg = active and COLOR.hotBg or COLOR.rowBg
+            b.pbkBaseBd = active and COLOR.gold or COLOR.rowBd
+            b.free:SetTextColor(unpack(active and COLOR.gold or COLOR.cream))
+          elseif slot.purchased then
+            b.icon:SetSize(20, 20)
+            b.icon:SetTexture(slot.icon)
+            b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+            b.icon:SetVertexColor(0.85, 0.80, 0.70, 0.85)
+            b.free:SetText("")
+            b.pbkBaseBg = COLOR.emptyBg
+            b.pbkBaseBd = cursorBag and COLOR.gold or COLOR.emptyBd
+          else
+            local isNextArmed = armed and (i == ((bagMeta and bagMeta.numPurchased or 0) + 1))
+            b.icon:SetSize(18, 18)
+            b.icon:SetTexture(ns.Compat.LOCK_ICON)
+            b.icon:SetTexCoord(0, 1, 0, 1)
+            b.icon:SetVertexColor(0.95, 0.85, 0.65, 0.88)
+            b.free:SetText("")
+            b.pbkBaseBg = isNextArmed and { 0.34, 0.10, 0.09, 0.98 } or { 0.14, 0.09, 0.08, 0.85 }
+            b.pbkBaseBd = isNextArmed and COLOR.red or { 0.45, 0.24, 0.20, 0.90 }
+          end
+          if type(b.SetBackdropColor) == "function" then
+            b:SetBackdropColor(unpack(b.pbkBaseBg))
+            b:SetBackdropBorderColor(unpack(b.pbkBaseBd))
+          end
+          b:ClearAllPoints()
+          b:SetSize(slotW, 26)
+          b:SetPoint("LEFT", prevTab, "RIGHT", (i == 1 and not mainTab) and 4 or tGap, 0)
+          b:Show()
+          prevTab = b
+        else
+          b.pbkBagSlotMeta = nil
+          b.pbkPadFocus = false
+          b:Hide()
         end
-        b:ClearAllPoints()
-        b:SetSize(tW, 22)
-        b:SetPoint("LEFT", prevTab, "RIGHT", (i == 1) and 4 or tGap, 0)
-        b:Show()
-        prevTab = b
-      else
-        b.pbkTabIdx = nil
+      end
+
+      if reagTab and ui.tabBtns[2] then
+        paintTabPill(ui.tabBtns[2], reagTab, reagTab.index or 2, reagW, tGap)
+      elseif ui.tabBtns[2] then
+        ui.tabBtns[2].pbkTabIdx = nil
+        ui.tabBtns[2]:Hide()
+      end
+      for i = 3, #ui.tabBtns do
+        ui.tabBtns[i].pbkTabIdx = nil
+        ui.tabBtns[i]:Hide()
+      end
+    else
+      for i = 1, #(ui.bagSlotBtns or {}) do
+        local b = ui.bagSlotBtns[i]
+        b.pbkBagSlotMeta = nil
+        b.pbkPadFocus = false
         b:Hide()
+      end
+      local tCount = self._showVaultTabBar and math.min(#tabs, #ui.tabBtns) or 0
+      local tW = (tCount > 0) and math.max(36, math.min(58, math.floor((availTabW - tGap * math.max(0, tCount - 1)) / tCount))) or 48
+      for i = 1, #ui.tabBtns do
+        local b = ui.tabBtns[i]
+        local t = tabs[i]
+        if self._showVaultTabBar and t and i <= tCount then
+          paintTabPill(b, t, i, tW, (i == 1) and 4 or tGap)
+        else
+          b.pbkTabIdx = nil
+          b:Hide()
+        end
       end
     end
 
@@ -4981,8 +5293,8 @@ function Panel:Refresh()
       ui.listBox.emptyText:SetShown(#display == 0)
     else
       local b = self.selectedAlt
-      av.backBtn:SetText((showPad and (ns.Compat.KeyGlyph("PAD2", 14) .. " ") or "← ") .. ns.L("btnBack"))
-      av.backBtn:SetWidth(showPad and 94 or 82)
+      av.backBtn:SetText(backButtonLabel(showPad))
+      av.backBtn:SetWidth(showPad and 94 or 88)
       local list
       local showBagBadge = (hasPadBag and self.altIncBags) or self.altUnifyChars
       if self.altUnifyChars or b.isUnified then
@@ -4995,7 +5307,7 @@ function Panel:Refresh()
           localSource = "bank",
           localGetter = ns.GetCachedBankItems,
         })
-        av.title:SetText(string.format("|cffffd200%s|r • %s", ns.L("lblAllCharsUnified"), ns.L("lblItemsCount", #list)))
+        av.title:SetText(string.format("|cffffd200%s|r · %s", ns.L("lblAllCharsUnified"), ns.L("lblItemsCount", #list)))
       elseif b.isWarband then
         local q = ns.Compat.LowerUTF8(tostring(self.altViewSearch or ""):match("^%s*(.-)%s*$") or "")
         list = {}
@@ -5007,7 +5319,7 @@ function Panel:Refresh()
             }
           end
         end
-        av.title:SetText(string.format("|cff66ccff%s|r • %d/%d  %s", b.name, b.used or 0, b.total or 0, ns.Compat.FormatMoneyCompact(b.money or 0)))
+        av.title:SetText(string.format("|cff66ccff%s|r · %d/%d  %s", b.name, b.used or 0, b.total or 0, ns.Compat.FormatMoneyCompact(b.money or 0)))
       else
         list = ns.Compat.CollectRealmItems({
           query = self.altViewSearch,
@@ -5022,7 +5334,7 @@ function Panel:Refresh()
         local hex = ns.Compat.ClassColorHex(b.class)
         local realm = ns.RealmKey()
         local fullName = (realm and realm ~= "" and not tostring(b.name):find("-", 1, true)) and (b.name .. "-" .. realm) or b.name
-        av.title:SetText(string.format("|cff%s%s|r • %d/%d  %s", hex, fullName, b.used or 0, b.total or 0, ns.Compat.FormatMoneyCompact(b.money or 0)))
+        av.title:SetText(string.format("|cff%s%s|r · %d/%d  %s", hex, fullName, b.used or 0, b.total or 0, ns.Compat.FormatMoneyCompact(b.money or 0)))
       end
 
       local perPage = self.altSlotsPerPage or 48

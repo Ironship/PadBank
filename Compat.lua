@@ -1197,6 +1197,30 @@ function Compat.GetBagFreeSlots(bag)
   return 0, 0
 end
 
+function Compat.ContainerIDToInventoryID(bag)
+  if type(C_Container) == "table" and type(C_Container.ContainerIDToInventoryID) == "function" then
+    local ok, inv = pcall(C_Container.ContainerIDToInventoryID, bag)
+    if ok and inv ~= nil then return inv end
+  end
+  if type(ContainerIDToInventoryID) == "function" then
+    local ok, inv = pcall(ContainerIDToInventoryID, bag)
+    if ok and inv ~= nil then return inv end
+  end
+  return nil
+end
+
+function Compat.GetBagName(bag, fallbackIndex)
+  if type(C_Container) == "table" and type(C_Container.GetBagName) == "function" then
+    local ok, name = pcall(C_Container.GetBagName, bag)
+    if ok and type(name) == "string" and name ~= "" then return name end
+  end
+  if type(GetBagName) == "function" then
+    local ok, name = pcall(GetBagName, bag)
+    if ok and type(name) == "string" and name ~= "" then return name end
+  end
+  return "Bag " .. tostring(fallbackIndex or bag)
+end
+
 function Compat.GetPlayerBagIDs()
   local list = { 0 }
   local maxBag = NUM_BAG_SLOTS or 4
@@ -1493,14 +1517,26 @@ end
 ------------------------------------------------------------------------
 
 function Compat.IsTabsBankClient()
-  return type(C_Bank) == "table"
-    and type(C_Bank.FetchPurchasedBankTabData) == "function"
-    and type(Enum) == "table" and type(Enum.BankType) == "table"
+  if type(C_Bank) ~= "table"
+      or type(C_Bank.FetchPurchasedBankTabData) ~= "function"
+      or type(Enum) ~= "table" or type(Enum.BankType) ~= "table" then
+    return false
+  end
+  if type(GetNumBankSlots) == "function" and type(PurchaseSlot) == "function" then
+    if not Enum.BankType.Character then return false end
+    local ok, tabs = pcall(C_Bank.FetchPurchasedBankTabData, Enum.BankType.Character)
+    return ok and type(tabs) == "table" and #tabs > 0
+  end
+  return true
 end
 
 function Compat.HasWarbandBank()
-  if not Compat.IsTabsBankClient() then return false end
-  if not Enum.BankType.Account then return false end
+  if type(C_Bank) ~= "table"
+      or type(C_Bank.FetchPurchasedBankTabData) ~= "function"
+      or type(Enum) ~= "table" or type(Enum.BankType) ~= "table"
+      or not Enum.BankType.Account then
+    return false
+  end
   if type(C_Bank.FetchBankLockedReason) == "function" then
     local okL, reason = pcall(C_Bank.FetchBankLockedReason, Enum.BankType.Account)
     if not okL or reason ~= nil then return false end
@@ -1511,6 +1547,68 @@ function Compat.HasWarbandBank()
   end
   local okT, tabs = pcall(C_Bank.FetchPurchasedBankTabData, Enum.BankType.Account)
   return okT and type(tabs) == "table" and #tabs > 0
+end
+
+function Compat.GetFirstBankBagID()
+  if type(Enum) == "table" and type(Enum.BagIndex) == "table" and type(Enum.BagIndex.BankBag_1) == "number" then
+    return Enum.BagIndex.BankBag_1
+  end
+  return (NUM_BAG_SLOTS or 4) + 1
+end
+
+function Compat.GetTotalBankBagSlots()
+  if type(NUM_BANKBAGSLOTS) == "number" and NUM_BANKBAGSLOTS > 0 then
+    return NUM_BANKBAGSLOTS
+  end
+  if type(Constants) == "table" and type(Constants.InventoryConstants) == "table"
+      and type(Constants.InventoryConstants.NumBankBagSlots) == "number"
+      and Constants.InventoryConstants.NumBankBagSlots > 0 then
+    return Constants.InventoryConstants.NumBankBagSlots
+  end
+  if type(Enum) == "table" and type(Enum.BagIndex) == "table" then
+    local count = 0
+    while type(Enum.BagIndex["BankBag_" .. (count + 1)]) == "number" do
+      count = count + 1
+    end
+    if count > 0 then return count end
+  end
+  return 7
+end
+
+function Compat.CursorHasBagItem()
+  if type(GetCursorInfo) ~= "function" then return false end
+  local curType, curItemID = GetCursorInfo()
+  if curType ~= "item" or not curItemID then return false end
+  local _, _, _, _, _, classID = Compat.GetItemInfoInstant(curItemID)
+  return classID == 1 or classID == 11
+end
+
+function Compat.InteractBankBagSlot(invSlotID, hasBag, isPickup)
+  if Compat.InCombat() or not ns.bankOpen or not invSlotID then return false end
+  if type(CursorHasItem) == "function" and CursorHasItem() then
+    if (not hasBag) or Compat.CursorHasBagItem() then
+      if type(PickupInventoryItem) == "function" then pcall(PickupInventoryItem, invSlotID) end
+      if (not hasBag) and type(CursorHasItem) == "function" and CursorHasItem() and type(PutItemInBag) == "function" then
+        pcall(PutItemInBag, invSlotID)
+      end
+    else
+      if type(PutItemInBag) == "function" then
+        pcall(PutItemInBag, invSlotID)
+      elseif type(PickupInventoryItem) == "function" then
+        pcall(PickupInventoryItem, invSlotID)
+      end
+    end
+    return true
+  end
+  if isPickup and hasBag then
+    if type(PickupBagFromSlot) == "function" then
+      pcall(PickupBagFromSlot, invSlotID)
+    elseif type(PickupInventoryItem) == "function" then
+      pcall(PickupInventoryItem, invSlotID)
+    end
+    return true
+  end
+  return false
 end
 
 local BANK_TAB_FALLBACK_ICONS = {
@@ -1597,19 +1695,22 @@ function Compat.GetBankContainers(vaultType)
     local n = GetNumBankSlots()
     numPurchased = tonumber(n) or 0
   end
-  local baseBag = NUM_BAG_SLOTS or 4
+  local firstBankBag = Compat.GetFirstBankBagID()
   for i = 1, numPurchased do
-    local bagID = baseBag + i
+    local bagID = firstBankBag + (i - 1)
     local slots = Compat.GetBagNumSlots(bagID)
     if slots > 0 then
       local free, bagType = Compat.GetBagFreeSlots(bagID)
-      local invID = (type(BankButtonIDToInvSlotID) == "function") and BankButtonIDToInvSlotID(i, 1) or nil
+      local invID = (type(BankButtonIDToInvSlotID) == "function" and BankButtonIDToInvSlotID(i, 1))
+        or Compat.ContainerIDToInventoryID(bagID)
       local icon = (invID and type(GetInventoryItemTexture) == "function" and GetInventoryItemTexture("player", invID))
         or "Interface\\Icons\\INV_Misc_Bag_08"
       list[#list + 1] = {
         index = #list + 1,
         bagID = bagID,
-        name = "Bag " .. i,
+        invSlotID = invID,
+        bankBagSlot = i,
+        name = Compat.GetBagName(bagID, i),
         icon = icon,
         slots = slots,
         free = tonumber(free) or 0,
@@ -1643,6 +1744,58 @@ function Compat.GetBankContainers(vaultType)
   return list
 end
 
+function Compat.GetClassicBankBagSlots(containers)
+  local byBagID = {}
+  if type(containers) == "table" then
+    for _, c in ipairs(containers) do
+      if type(c) == "table" and c.bagID ~= nil then
+        byBagID[c.bagID] = c.index
+      end
+    end
+  end
+  local numPurchased, full = 0, false
+  if type(GetNumBankSlots) == "function" then
+    local n, f = GetNumBankSlots()
+    numPurchased = tonumber(n) or 0
+    full = (f == true or f == 1)
+  end
+  local totalSlots = math.max(Compat.GetTotalBankBagSlots(), numPurchased)
+  local isFull = full or (totalSlots > 0 and numPurchased >= totalSlots)
+  local firstBankBag = Compat.GetFirstBankBagID()
+  local list = {}
+  for i = 1, totalSlots do
+    local purchased = (i <= numPurchased)
+    local bagID = firstBankBag + (i - 1)
+    local invSlotID = (type(BankButtonIDToInvSlotID) == "function" and BankButtonIDToInvSlotID(i, 1))
+      or Compat.ContainerIDToInventoryID(bagID)
+    local slots = purchased and Compat.GetBagNumSlots(bagID) or 0
+    local free, bagType = 0, 0
+    if purchased and slots > 0 then
+      free, bagType = Compat.GetBagFreeSlots(bagID)
+    end
+    local tex = (purchased and invSlotID and type(GetInventoryItemTexture) == "function")
+      and GetInventoryItemTexture("player", invSlotID) or nil
+    local hasBag = purchased and (slots > 0 or tex ~= nil)
+    local icon = hasBag and (tex or "Interface\\Icons\\INV_Misc_Bag_08")
+      or (purchased and Compat.EMPTY_BAG_ICON or Compat.LOCK_ICON)
+    local name = hasBag and Compat.GetBagName(bagID, i) or nil
+    list[#list + 1] = {
+      slotIdx = i,
+      bagID = bagID,
+      invSlotID = invSlotID,
+      purchased = purchased,
+      hasBag = hasBag,
+      slots = slots,
+      free = tonumber(free) or 0,
+      bagType = tonumber(bagType) or 0,
+      icon = icon,
+      name = name,
+      tabIndex = byBagID[bagID],
+    }
+  end
+  return list, { numPurchased = numPurchased, totalSlots = totalSlots, full = isFull }
+end
+
 function Compat.GetNextBankPurchase(vaultType)
   local isWarband = (vaultType == "warband")
   if Compat.IsTabsBankClient() then
@@ -1664,10 +1817,12 @@ function Compat.GetNextBankPurchase(vaultType)
   if isWarband then return nil end
   if type(GetNumBankSlots) == "function" and type(GetBankSlotCost) == "function" then
     local numSlots, full = GetNumBankSlots()
-    if not full then
-      local cost = GetBankSlotCost(numSlots)
-      cost = tonumber(cost) or 0
-      return { canBuy = true, cost = cost, mode = "slot" }
+    numSlots = tonumber(numSlots) or 0
+    local totalSlots = Compat.GetTotalBankBagSlots()
+    local isFull = (full == true or full == 1) or (totalSlots > 0 and numSlots >= totalSlots)
+    if not isFull then
+      local cost = tonumber(GetBankSlotCost(numSlots)) or 0
+      return { canBuy = true, cost = cost, mode = "slot", numPurchased = numSlots, totalSlots = totalSlots }
     end
   end
   return nil
@@ -1936,6 +2091,23 @@ function Compat.FormatMoneyCompact(copper)
   return string.format("|cffffffff%d|r%s", c, ICON_COPPER)
 end
 
+function Compat.FormatMoneyColored(copper, canAfford)
+  copper = math.floor(tonumber(copper) or 0)
+  local col = (canAfford == false) and "|cffff5550" or "|cffffffff"
+  if copper <= 0 then return col .. "0|r" .. ICON_COPPER end
+  local g = math.floor(copper / 10000)
+  local s = math.floor((copper % 10000) / 100)
+  local c = copper % 100
+  if g >= 100 or (g > 0 and s == 0) then
+    return string.format("%s%d|r%s", col, g, ICON_GOLD)
+  elseif g > 0 then
+    return string.format("%s%d|r%s %s%d|r%s", col, g, ICON_GOLD, col, s, ICON_SILVER)
+  elseif s > 0 then
+    return string.format("%s%d|r%s %s%d|r%s", col, s, ICON_SILVER, col, c, ICON_COPPER)
+  end
+  return string.format("%s%d|r%s", col, c, ICON_COPPER)
+end
+
 function Compat.PlaySound(kind)
   if not (ns.db and ns.db.playSound) then return end
   if type(PlaySound) ~= "function" then return end
@@ -1964,15 +2136,22 @@ Compat.ACTION_ICONS = {
   deposit  = "Interface\\AddOns\\PadBank\\Media\\Actions\\deposit.tga",
   withdraw = "Interface\\AddOns\\PadBank\\Media\\Actions\\withdraw.tga",
 }
+Compat.LOCK_ICON = "Interface\\AddOns\\PadBank\\Media\\Lock.tga"
+Compat.EMPTY_BAG_ICON = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Bag"
 
 function Compat.IconMarkup(path, size)
   size = size or 14
   local s = tostring(path)
-  if s:find("Media\\Actions\\", 1, true) or s:find("Media/Actions/", 1, true) then
+  if s:find("Media\\", 1, true) or s:find("Media/", 1, true) then
     return string.format("|T%s:%d:%d:0:0|t", s, size, size)
   end
   return string.format("|T%s:%d:%d:0:0:64:64:5:59:5:59|t", s, size, size)
 end
+
+local clientTOC = (type(GetBuildInfo) == "function" and tonumber(select(4, GetBuildInfo()))) or 0
+local INSCRIPTION_ICON = (clientTOC > 0 and clientTOC < 30000)
+  and "Interface\\Icons\\INV_Scroll_03"
+  or "Interface\\Icons\\INV_Inscription_Tradeskill01"
 
 ns.PROFESSIONS = {
   { key = "alchemy",        labelKey = "profAlchemy",        shortKey = "profAlchemyShort",        icon = "Interface\\Icons\\Trade_Alchemy",                  tradeSub = { [9] = true }, recipeSub = 6 },
@@ -1983,7 +2162,7 @@ ns.PROFESSIONS = {
   { key = "tailoring",      labelKey = "profTailoring",      shortKey = "profTailoringShort",      icon = "Interface\\Icons\\Trade_Tailoring",                tradeSub = { [5] = true }, recipeSub = 2 },
   { key = "cooking",        labelKey = "profCooking",        shortKey = "profCookingShort",        icon = "Interface\\Icons\\INV_Misc_Food_15",               tradeSub = { [8] = true }, recipeSub = 5 },
   { key = "jewelcrafting",  labelKey = "profJewelcrafting",  shortKey = "profJewelcraftingShort",  icon = "Interface\\Icons\\INV_Misc_Gem_01",                tradeSub = { [4] = true }, itemClasses = { [3] = true }, recipeSub = 10 },
-  { key = "inscription",    labelKey = "profInscription",    shortKey = "profInscriptionShort",    icon = "Interface\\Icons\\INV_Inscription_Tradeskill01",   tradeSub = { [16] = true }, recipeSub = 11 },
+  { key = "inscription",    labelKey = "profInscription",    shortKey = "profInscriptionShort",    icon = INSCRIPTION_ICON,                                   tradeSub = { [16] = true }, recipeSub = 11 },
 }
 
 ns.PROFESSION_BY_KEY = {}

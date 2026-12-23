@@ -1342,6 +1342,113 @@ for code, ext in pairs(CROSS_SEARCH_LOCALES) do
   end
 end
 
+local BANK_BAG_SLOT_LOCALES = {
+  enUS = {
+    bankBagSlotEmpty = "Bank Bag Slot %d (Empty)",
+    bankBagSlotEmptyTip = "Drop a bag here or pick up a bag and click to equip.",
+    bankBagSlotLocked = "Locked Bank Bag Slot",
+    bankBagSlotLockedTip = "Next slot cost: %s",
+    bankBagSlotFilterTip = "Click: filter · Drag: swap/unequip",
+    bankBagSlotBuyHint = "Click 2x to buy",
+    btnBuyConfirmShort = "Buy?",
+  },
+  plPL = {
+    bankBagSlotEmpty = "Slot torby banku %d (pusty)",
+    bankBagSlotEmptyTip = "Przeciągnij tu torbę lub kliknij z torbą na kursorze, aby ją założyć.",
+    bankBagSlotLocked = "Zablokowany slot torby banku",
+    bankBagSlotLockedTip = "Koszt kolejnego slotu: %s",
+    bankBagSlotFilterTip = "Klik: filtruj · Przeciągnij: zamień/zdejmij",
+    bankBagSlotBuyHint = "Kliknij 2x, aby kupić",
+    btnBuyConfirmShort = "Kup?",
+  },
+  deDE = {
+    bankBagSlotEmpty = "Taschenplatz %d (Leer)",
+    bankBagSlotEmptyTip = "Ziehe eine Tasche hierher oder klicke mit einer Tasche am Cursor.",
+    bankBagSlotLocked = "Gesperrter Taschenplatz",
+    bankBagSlotLockedTip = "Kosten für nächsten Platz: %s",
+    bankBagSlotFilterTip = "Klick: Filtern · Ziehen: Tauschen/Ablegen",
+    bankBagSlotBuyHint = "2x klicken zum Kaufen",
+    btnBuyConfirmShort = "Kaufen?",
+  },
+  frFR = {
+    bankBagSlotEmpty = "Emplacement de sac %d (Vide)",
+    bankBagSlotEmptyTip = "Déposez un sac ici ou cliquez avec un sac sur le curseur pour l'équiper.",
+    bankBagSlotLocked = "Emplacement de sac verrouillé",
+    bankBagSlotLockedTip = "Coût du prochain emplacement : %s",
+    bankBagSlotFilterTip = "Clic : filtrer · Glisser : échanger/retirer",
+    bankBagSlotBuyHint = "Cliquer 2x pour acheter",
+    btnBuyConfirmShort = "Acheter ?",
+  },
+  esES = {
+    bankBagSlotEmpty = "Hueco de bolsa %d (Vacío)",
+    bankBagSlotEmptyTip = "Arrastra una bolsa aquí o haz clic con una bolsa en el cursor.",
+    bankBagSlotLocked = "Hueco de bolsa bloqueado",
+    bankBagSlotLockedTip = "Coste del siguiente hueco: %s",
+    bankBagSlotFilterTip = "Clic: filtrar · Arrastrar: cambiar/quitar",
+    bankBagSlotBuyHint = "Clic 2x para comprar",
+    btnBuyConfirmShort = "¿Comprar?",
+  },
+  ptBR = {
+    bankBagSlotEmpty = "Espaço de bolsa %d (Vazio)",
+    bankBagSlotEmptyTip = "Arraste uma bolsa aqui ou clique com uma bolsa no cursor para equipar.",
+    bankBagSlotLocked = "Espaço de bolsa bloqueado",
+    bankBagSlotLockedTip = "Custo do próximo espaço: %s",
+    bankBagSlotFilterTip = "Clique: filtrar · Arraste: trocar/remover",
+    bankBagSlotBuyHint = "Clique 2x para comprar",
+    btnBuyConfirmShort = "Comprar?",
+  },
+  itIT = {
+    bankBagSlotEmpty = "Slot borsa %d (Vuoto)",
+    bankBagSlotEmptyTip = "Trascina una borsa qui o clicca con una borsa sul cursore.",
+    bankBagSlotLocked = "Slot borsa bloccato",
+    bankBagSlotLockedTip = "Costo prossimo slot: %s",
+    bankBagSlotFilterTip = "Clic: filtra · Trascina: scambia/rimuovi",
+    bankBagSlotBuyHint = "Clic 2x per acquistare",
+    btnBuyConfirmShort = "Comprare?",
+  },
+  ruRU = {
+    bankBagSlotEmpty = "Ячейка сумки %d (пусто)",
+    bankBagSlotEmptyTip = "Перетащите сумку сюда или нажмите с сумкой на курсоре.",
+    bankBagSlotLocked = "Заблокированная ячейка сумки",
+    bankBagSlotLockedTip = "Цена следующей ячейки: %s",
+    bankBagSlotFilterTip = "Клик: фильтр · Перетащить: сменить/снять",
+    bankBagSlotBuyHint = "Нажмите 2x для покупки",
+    btnBuyConfirmShort = "Купить?",
+  },
+  koKR = {
+    bankBagSlotEmpty = "은행 가방 칸 %d (비어 있음)",
+    bankBagSlotEmptyTip = "가방을 여기에 놓거나 가방을 든 채 클릭하여 장착하세요.",
+    bankBagSlotLocked = "잠긴 은행 가방 칸",
+    bankBagSlotLockedTip = "다음 칸 비용: %s",
+    bankBagSlotFilterTip = "클릭: 필터 · 드래그: 교체/해제",
+    bankBagSlotBuyHint = "두 번 클릭해 구매",
+    btnBuyConfirmShort = "구매?",
+  },
+  zhCN = {
+    bankBagSlotEmpty = "银行背包栏 %d（空）",
+    bankBagSlotEmptyTip = "将背包拖到此处或拿起背包点击以装备。",
+    bankBagSlotLocked = "未解锁银行背包栏",
+    bankBagSlotLockedTip = "下一栏位费用：%s",
+    bankBagSlotFilterTip = "点击：筛选 · 拖动：替换/卸下",
+    bankBagSlotBuyHint = "双击购买",
+    btnBuyConfirmShort = "购买？",
+  },
+  zhTW = {
+    bankBagSlotEmpty = "銀行背包欄 %d（空）",
+    bankBagSlotEmptyTip = "將背包拖到此處或拿起背包點擊以裝備。",
+    bankBagSlotLocked = "未解鎖銀行背包欄",
+    bankBagSlotLockedTip = "下一欄位費用：%s",
+    bankBagSlotFilterTip = "點擊：篩選 · 拖曳：替換/卸下",
+    bankBagSlotBuyHint = "點擊兩次購買",
+    btnBuyConfirmShort = "購買？",
+  },
+}
+for code, ext in pairs(BANK_BAG_SLOT_LOCALES) do
+  if TABLES[code] then
+    for k, v in pairs(ext) do TABLES[code][k] = v end
+  end
+end
+
 local ALIASES = {
   enGB = "enUS",
   esMX = "esES",

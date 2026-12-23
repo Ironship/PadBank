@@ -4,7 +4,7 @@ local ADDON, ns = ...
 ns.ADDON = ADDON
 ns.VERSION = (type(C_AddOns) == "table" and type(C_AddOns.GetAddOnMetadata) == "function" and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
   or (type(GetAddOnMetadata) == "function" and GetAddOnMetadata(ADDON, "Version"))
-  or "0.1.17"
+  or "0.1.18"
 
 local DEFAULTS = {
   enabled = true,
@@ -314,6 +314,7 @@ local registeredEvents = {
   "PLAYER_INTERACTION_MANAGER_FRAME_HIDE",
   "PLAYERBANKSLOTS_CHANGED",
   "PLAYERBANKBAGSLOTS_CHANGED",
+  "BANK_BAG_SLOT_FLAGS_UPDATED",
   "PLAYERREAGENTBANKSLOTS_CHANGED",
   "BANK_TABS_CHANGED",
   "BANK_TAB_SETTINGS_UPDATED",
@@ -431,8 +432,8 @@ events:SetScript("OnEvent", function(_, event, arg1)
   end
 
   if event == "PLAYERBANKSLOTS_CHANGED" or event == "PLAYERBANKBAGSLOTS_CHANGED"
-      or event == "PLAYERREAGENTBANKSLOTS_CHANGED" or event == "BANK_TABS_CHANGED"
-      or event == "BANK_TAB_SETTINGS_UPDATED" or event == "BAG_UPDATE_DELAYED" then
+      or event == "BANK_BAG_SLOT_FLAGS_UPDATED" or event == "PLAYERREAGENTBANKSLOTS_CHANGED"
+      or event == "BANK_TABS_CHANGED" or event == "BANK_TAB_SETTINGS_UPDATED" or event == "BAG_UPDATE_DELAYED" then
     if ns.Compat and ns.Compat.InvalidateBindCache then ns.Compat.InvalidateBindCache() end
     if ns.bankOpen then queueSnapshot() end
     if ns.Engine and ns.Engine.OnBankUpdate then ns.Engine:OnBankUpdate() end
