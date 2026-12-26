@@ -1246,6 +1246,11 @@ function Compat.CountFreeBagSlots()
   return total
 end
 
+local function toTriBool(v)
+  if v == nil then return nil end
+  return v == true or v == 1
+end
+
 function Compat.GetBagItemInfo(bag, slot)
   if type(C_Container) == "table" and type(C_Container.GetContainerItemInfo) == "function" then
     local info = C_Container.GetContainerItemInfo(bag, slot)
@@ -1256,7 +1261,7 @@ function Compat.GetBagItemInfo(bag, slot)
         icon = info.iconFileID,
         count = tonumber(info.stackCount) or 1,
         locked = info.isLocked == true,
-        isBound = info.isBound == true,
+        isBound = toTriBool(info.isBound),
         quality = tonumber(info.quality) or 1,
         hasNoValue = info.hasNoValue == true,
       }
@@ -1272,7 +1277,7 @@ function Compat.GetBagItemInfo(bag, slot)
         icon = icon,
         count = tonumber(count) or 1,
         locked = locked == true,
-        isBound = isBound == true,
+        isBound = toTriBool(isBound),
         quality = tonumber(quality) or 1,
         hasNoValue = noValue == true,
       }
@@ -1439,9 +1444,10 @@ local function initBoundStrings()
 end
 
 local bindStateCache = {}
+local bindCacheDirty = false
 
 function Compat.InvalidateBindCache()
-  bindStateCache = {}
+  bindCacheDirty = true
 end
 
 local function getBagItemLink(bag, slot)
@@ -1456,18 +1462,28 @@ local function getBagItemLink(bag, slot)
 end
 
 local function computeBagItemBindState(bag, slot, isBoundFlag, bindType)
-  local loc = nil
-  if type(ItemLocation) == "table" and type(ItemLocation.CreateFromBagAndSlot) == "function" then
-    local okLoc, l = pcall(ItemLocation.CreateFromBagAndSlot, ItemLocation, bag, slot)
-    if okLoc and l then loc = l end
+  if isBoundFlag == false then
+    if bindType == 0 then return nil end
+    if bindType == 4 then return "soulbound" end
+    if bindType == 7 or bindType == 8 then return "warbound" end
   end
-  if loc and type(C_Item) == "table" and type(C_Item.IsBoundToAccountUntilEquip) == "function" then
-    local okW, isWuE = pcall(C_Item.IsBoundToAccountUntilEquip, loc)
-    if okW and isWuE == true then return "warbound" end
+
+  if type(C_Item) == "table" and type(C_Item.IsBoundToAccountUntilEquip) == "function"
+      and type(ItemLocation) == "table" and type(ItemLocation.CreateFromBagAndSlot) == "function" then
+    local okLoc, loc = pcall(ItemLocation.CreateFromBagAndSlot, ItemLocation, bag, slot)
+    if okLoc and loc then
+      local okW, isWuE = pcall(C_Item.IsBoundToAccountUntilEquip, loc)
+      if okW and isWuE == true then return "warbound" end
+    end
+  end
+
+  if isBoundFlag == false and (bindType == 2 or bindType == 3) then
+    return "boe"
   end
 
   initBoundStrings()
   local tip = ensureScanTip()
+  tip:SetOwner(WorldFrame, "ANCHOR_NONE")
   tip:ClearLines()
   local ok = pcall(tip.SetBagItem, tip, bag, slot)
   if ok then
@@ -1489,25 +1505,37 @@ local function computeBagItemBindState(bag, slot, isBoundFlag, bindType)
   return nil
 end
 
-function Compat.GetBagItemBindState(bag, slot, isBoundFlag, bindType)
-  local link = (bag ~= nil and slot ~= nil) and getBagItemLink(bag, slot) or nil
-  local boundKey = isBoundFlag == true
-  local btKey = tonumber(bindType) or 0
-  if link then
-    local bBucket = bindStateCache[bag]
-    local cached = bBucket and bBucket[slot]
-    if cached and cached.link == link and cached.bound == boundKey and cached.bt == btKey then
-      return cached.val or nil
-    end
+function Compat.GetBagItemBindState(bag, slot, isBoundFlag, bindType, itemLink)
+  if isBoundFlag == false and bindType == 0 then
+    return nil
+  end
+  if bag == nil or slot == nil then
+    if isBoundFlag == true then return "soulbound" end
+    if bindType == 2 or bindType == 3 then return "boe" end
+    if bindType == 1 or bindType == 4 then return "soulbound" end
+    if bindType == 7 or bindType == 8 then return "warbound" end
+    return nil
+  end
+  if bindCacheDirty then
+    for k in pairs(bindStateCache) do bindStateCache[k] = nil end
+    bindCacheDirty = false
+  end
+  local link = itemLink or getBagItemLink(bag, slot)
+  local key = (tonumber(bag) or 0) * 256 + (tonumber(slot) or 0)
+  local cached = link and bindStateCache[key] or nil
+  if cached and cached.link == link and cached.bound == isBoundFlag and cached.bt == bindType then
+    return cached.val or nil
   end
   local res = computeBagItemBindState(bag, slot, isBoundFlag, bindType)
   if link then
-    local bBucket = bindStateCache[bag]
-    if not bBucket then
-      bBucket = {}
-      bindStateCache[bag] = bBucket
+    if cached then
+      cached.link = link
+      cached.bound = isBoundFlag
+      cached.bt = bindType
+      cached.val = res or false
+    else
+      bindStateCache[key] = { link = link, bound = isBoundFlag, bt = bindType, val = res or false }
     end
-    bBucket[slot] = { link = link, bound = boundKey, bt = btKey, val = res or false }
   end
   return res
 end
@@ -1840,7 +1868,7 @@ function Compat.PurchaseNextBankSlot(vaultType)
   return false
 end
 
-function Compat.IsItemAllowedInWarband(bag, slot, isBound, bindType)
+function Compat.IsItemAllowedInWarband(bag, slot, isBound, bindType, itemLink)
   if type(C_Bank) == "table" and type(C_Bank.IsItemAllowedInBankType) == "function"
       and type(Enum) == "table" and type(Enum.BankType) == "table" and Enum.BankType.Account
       and type(ItemLocation) == "table" and type(ItemLocation.CreateFromBagAndSlot) == "function" then
@@ -1850,7 +1878,7 @@ function Compat.IsItemAllowedInWarband(bag, slot, isBound, bindType)
       if okA then return allowed == true end
     end
   end
-  local bind = Compat.GetBagItemBindState(bag, slot, isBound, bindType)
+  local bind = Compat.GetBagItemBindState(bag, slot, isBound, bindType, itemLink)
   return bind ~= "soulbound"
 end
 

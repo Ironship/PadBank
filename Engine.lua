@@ -146,7 +146,7 @@ function Engine:BuildLiveRecord(bag, slot, containerMeta)
     subClassID = subClassID or 0,
     itemType = itemType or "",
     itemSubType = itemSubType or "",
-    bindType = bindType or 0,
+    bindType = bindType,
     isCraftingReagent = isCraftingReagent == true,
     ilvl = ilvl,
     category = category,
@@ -292,7 +292,7 @@ function Engine:ScanVault(vaultType, filterTabIdx, category, searchText, showEmp
       local rec = self:BuildLiveRecord(bag, slot, nil)
       if not rec.empty then
         bagCounts[rec.itemID] = (bagCounts[rec.itemID] or 0) + (rec.count or 1)
-        local allowed = (not isWarband) or ns.Compat.IsItemAllowedInWarband(bag, slot, rec.isBound, rec.bindType)
+        local allowed = (not isWarband) or ns.Compat.IsItemAllowedInWarband(bag, slot, rec.isBound, rec.bindType, rec.link)
         if allowed then
           if bankItemCounts[rec.itemID] and bankItemCounts[rec.itemID] > 0 then
             stats.matchingInBags = stats.matchingInBags + 1
@@ -338,7 +338,7 @@ function Engine:ScanPlayerBagsForDeposit(searchText)
     for slot = 1, n do
       local rec = self:BuildLiveRecord(bag, slot, { index = bag, name = "Bag " .. bag })
       if not rec.empty and matchesSearch(rec, q) then
-        rec.allowedInVault = (not isWarband) or ns.Compat.IsItemAllowedInWarband(bag, slot, rec.isBound, rec.bindType)
+        rec.allowedInVault = (not isWarband) or ns.Compat.IsItemAllowedInWarband(bag, slot, rec.isBound, rec.bindType, rec.link)
         list[#list + 1] = rec
       end
     end
@@ -443,7 +443,7 @@ function Engine:DepositSingle(bag, slot)
   if not ns.bankOpen or ns.Compat.InCombat() then return false, ns.L("chatNeedBank") end
   local rec = self:BuildLiveRecord(bag, slot, nil)
   if rec.empty or rec.locked then return false end
-  if self.vaultType == "warband" and not ns.Compat.IsItemAllowedInWarband(bag, slot, rec.isBound, rec.bindType) then
+  if self.vaultType == "warband" and not ns.Compat.IsItemAllowedInWarband(bag, slot, rec.isBound, rec.bindType, rec.link) then
     ns.Compat.PlaySound("warn")
     return false, ns.L("statusWarbandSoulbound")
   end
@@ -950,7 +950,7 @@ function Engine:Step()
       if not rec.empty and not rec.locked and matchesBatchDeposit(rec, self.mode, self.profKey, bankCounts) then
         local key = bag .. ":" .. slot .. ":" .. rec.itemID
         if not self.skipped[key] then
-          if isWarband and not ns.Compat.IsItemAllowedInWarband(bag, slot, rec.isBound, rec.bindType) then
+          if isWarband and not ns.Compat.IsItemAllowedInWarband(bag, slot, rec.isBound, rec.bindType, rec.link) then
             self.skipped[key] = true
           else
             local dstBag, dstSlot = self:FindDepositTarget(rec.itemID, rec.count, rec.maxStack, rec.isCraftingReagent, self.vaultType)
@@ -1026,7 +1026,7 @@ function Engine:StartBatch(mode, profKey, filterCat, filterSearch, filterTabIdx)
       for slot = 1, ns.Compat.GetBagNumSlots(bag) do
         local rec = self:BuildLiveRecord(bag, slot, nil)
         if not rec.empty and matchesBatchDeposit(rec, mode, profKey, bankCounts) then
-          if (not isWarband) or ns.Compat.IsItemAllowedInWarband(bag, slot, rec.isBound, rec.bindType) then
+          if (not isWarband) or ns.Compat.IsItemAllowedInWarband(bag, slot, rec.isBound, rec.bindType, rec.link) then
             totalMatch = totalMatch + 1
           end
         end
