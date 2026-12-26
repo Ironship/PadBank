@@ -19,6 +19,16 @@ ns.LOCALE_LIST = {
 
 local TABLES = {}
 
+local function canRenderLocale(code)
+  return not (ns.Fonts and ns.Fonts.CanRenderLocale) or ns.Fonts:CanRenderLocale(code)
+end
+
+local function mergeLocaleExt(code, ext)
+  local dst = TABLES[code]
+  if not dst then return end
+  for k, v in pairs(ext) do dst[k] = v end
+end
+
 TABLES.enUS = {
   setGroupByCategory = "Group by category (All)", catMisc = "Other", catEmpty = "Empty",
   addonSummary = "Gamepad-first unified bank replacement for Classic, WoW Forever Character Bank Tabs, and Retail Warband Bank with fast deposit, profession routing, restack matching, sort, and offline vault search.",
@@ -669,6 +679,7 @@ TABLES.ruRU = {
   chatHelp = "Команды: /pbank, /pbank settings, /pbank restack, /pbank deposit, /pbank sort, /pbank blizzard",
 }
 
+if canRenderLocale("koKR") then
 TABLES.koKR = {
   setGroupByCategory = "카테고리별 그룹 (전체)", catMisc = "기타", catEmpty = "빈 슬롯",
   addonSummary = "게임패드 중심 통합 은행 애드온 (Classic, WoW Forever, Retail 전투부대 은행 지원) — 빠른 보관, 전문기술 분류, 동일 아이템 채우기, 정렬 및 오프라인 조회.",
@@ -726,7 +737,9 @@ TABLES.koKR = {
   chatPrefix = "|cffffd200PadBank:|r ", chatNeedBank = "먼저 은행원과 대화하세요.", chatCombatBlocked = "전투 중에는 사용할 수 없습니다.",
   chatHelp = "명령어: /pbank, /pbank settings, /pbank restack, /pbank deposit, /pbank sort, /pbank blizzard",
 }
+end
 
+if canRenderLocale("zhCN") then
 TABLES.zhCN = {
   setGroupByCategory = "按分类分组 (全部)", catMisc = "其他", catEmpty = "空位",
   addonSummary = "手柄优先的统一银行插件（支持经典、Forever角色标签及正式服战团银行），具备一键存入、专业分类、同名补堆、整理及离线查询。",
@@ -784,7 +797,9 @@ TABLES.zhCN = {
   chatPrefix = "|cffffd200PadBank:|r ", chatNeedBank = "请先与银行员对话。", chatCombatBlocked = "战斗中无法执行银行操作。",
   chatHelp = "命令: /pbank, /pbank settings, /pbank restack, /pbank deposit, /pbank sort, /pbank blizzard",
 }
+end
 
+if canRenderLocale("zhTW") then
 TABLES.zhTW = {
   setGroupByCategory = "依分類分組 (全部)", catMisc = "其他", catEmpty = "空位",
   addonSummary = "手把優先的統一銀行插件（支援經典、Forever角色分頁與正式服戰隊銀行），提供快速存入、專業分類、同名補堆、整理與離線查詢。",
@@ -842,6 +857,7 @@ TABLES.zhTW = {
   chatPrefix = "|cffffd200PadBank:|r ", chatNeedBank = "請先與銀行員對話。", chatCombatBlocked = "戰鬥中無法執行銀行操作。",
   chatHelp = "指令: /pbank, /pbank settings, /pbank restack, /pbank deposit, /pbank sort, /pbank blizzard",
 }
+end
 
 local WITHDRAW_LOCALES = {
   enUS = {
@@ -976,7 +992,12 @@ local WITHDRAW_LOCALES = {
     actWithdrawCat = "Забрать: %s", actWithdrawCatTip = "Забирает все предметы категории «%s» из банка в сумки.",
     hintWithdraw = "%s Забрать   %s Группой   %s Сумки   %s Закрыть",
   },
-  koKR = {
+}
+for code, ext in pairs(WITHDRAW_LOCALES) do
+  mergeLocaleExt(code, ext)
+end
+if TABLES.koKR then
+  mergeLocaleExt("koKR", {
     tabWithdraw = "출금", titleWithdraw = "PadBank — 꺼내기",
     secYourBankWithdraw = "은행 보관함 (클릭 / [A] 꺼내기)", secQuickWithdraw = "빠른 꺼내기",
     secWithByProf = "전문 기술별 꺼내기", secQuickPull = "빠른 인출",
@@ -989,8 +1010,10 @@ local WITHDRAW_LOCALES = {
     withOfflineHint = "은행원에게 말을 걸어야 꺼낼 수 있습니다.",
     actWithdrawCat = "%s 꺼내기", actWithdrawCatTip = "은행의 모든 %s 아이템을 가방으로 꺼냅니다.",
     hintWithdraw = "%s 꺼내기   %s 일괄   %s 가방   %s 닫기",
-  },
-  zhCN = {
+  })
+end
+if TABLES.zhCN then
+  mergeLocaleExt("zhCN", {
     tabWithdraw = "取出", titleWithdraw = "PadBank — 取出",
     secYourBankWithdraw = "你的银行（点击 / [A] 取出）", secQuickWithdraw = "快速取出",
     secWithByProf = "按专业取出", secQuickPull = "一键提取",
@@ -1003,8 +1026,10 @@ local WITHDRAW_LOCALES = {
     withOfflineHint = "请与银行职员对话以取出物品。",
     actWithdrawCat = "取出：%s", actWithdrawCatTip = "将银行中的所有 %s 物品取出到背包（保留空位）。",
     hintWithdraw = "%s 取出   %s 批量   %s 背包   %s 关闭",
-  },
-  zhTW = {
+  })
+end
+if TABLES.zhTW then
+  mergeLocaleExt("zhTW", {
     tabWithdraw = "取出", titleWithdraw = "PadBank — 取出",
     secYourBankWithdraw = "你的銀行（點擊 / [A] 取出）", secQuickWithdraw = "快速取出",
     secWithByProf = "依專業取出", secQuickPull = "一鍵提取",
@@ -1017,14 +1042,7 @@ local WITHDRAW_LOCALES = {
     withOfflineHint = "請與銀行員對話以取出物品。",
     actWithdrawCat = "取出：%s", actWithdrawCatTip = "將銀行中的所有 %s 物品取出到背包（保留空位）。",
     hintWithdraw = "%s 取出   %s 批次   %s 背包   %s 關閉",
-  },
-}
-for code, ext in pairs(WITHDRAW_LOCALES) do
-  if TABLES[code] then
-    for k, v in pairs(ext) do
-      TABLES[code][k] = v
-    end
-  end
+  })
 end
 
 local INPUT_MODE_LOCALES = {
@@ -1180,7 +1198,12 @@ local INPUT_MODE_LOCALES = {
     hintMouseWithdraw = "Клик Забрать · Ctrl+F",
     hintMouseAlts = "Ctrl+F Поиск",
   },
-  koKR = {
+}
+for code, ext in pairs(INPUT_MODE_LOCALES) do
+  mergeLocaleExt(code, ext)
+end
+if TABLES.koKR then
+  mergeLocaleExt("koKR", {
     searchBagsPlaceholder = "가방 검색...",
     secYourBagsDepositMKB = "내 가방 (클릭하여 보관)",
     secYourBagsDepositPad = "내 가방 (%s 보관)",
@@ -1198,8 +1221,10 @@ local INPUT_MODE_LOCALES = {
     hintMouseDeposit = "클릭 보관 · Ctrl+F",
     hintMouseWithdraw = "클릭 꺼내기 · Ctrl+F",
     hintMouseAlts = "Ctrl+F 검색",
-  },
-  zhCN = {
+  })
+end
+if TABLES.zhCN then
+  mergeLocaleExt("zhCN", {
     searchBagsPlaceholder = "搜索背包...",
     secYourBagsDepositMKB = "你的背包（点击存入）",
     secYourBagsDepositPad = "你的背包（%s 存入）",
@@ -1217,8 +1242,10 @@ local INPUT_MODE_LOCALES = {
     hintMouseDeposit = "点击存入 · Ctrl+F",
     hintMouseWithdraw = "点击取出 · Ctrl+F",
     hintMouseAlts = "Ctrl+F 搜索",
-  },
-  zhTW = {
+  })
+end
+if TABLES.zhTW then
+  mergeLocaleExt("zhTW", {
     searchBagsPlaceholder = "搜尋背包...",
     secYourBagsDepositMKB = "你的背包（點擊存入）",
     secYourBagsDepositPad = "你的背包（%s 存入）",
@@ -1236,14 +1263,7 @@ local INPUT_MODE_LOCALES = {
     hintMouseDeposit = "點擊存入 · Ctrl+F",
     hintMouseWithdraw = "點擊取出 · Ctrl+F",
     hintMouseAlts = "Ctrl+F 搜尋",
-  },
-}
-for code, ext in pairs(INPUT_MODE_LOCALES) do
-  if TABLES[code] then
-    for k, v in pairs(ext) do
-      TABLES[code][k] = v
-    end
-  end
+  })
 end
 
 local CROSS_SEARCH_LOCALES = {
@@ -1311,35 +1331,39 @@ local CROSS_SEARCH_LOCALES = {
     lblTotalCount = "Всего: %d", lblCharsCount = "%d перс.",
     globalSearchAllHint = "Введите название для поиска в банках, сумках и входящей почте.",
   },
-  koKR = {
+}
+for code, ext in pairs(CROSS_SEARCH_LOCALES) do
+  mergeLocaleExt(code, ext)
+end
+if TABLES.koKR then
+  mergeLocaleExt("koKR", {
     secGlobalSearchAll = "통합 검색",
     chkUnifyChars = "모든 캐릭터 합산", chkSearchBags = "가방", chkSearchBanks = "은행", chkSearchMail = "우편",
     lblAllCharsUnified = "모든 캐릭터 (통합)", lblAllCharsSub = "모든 캐릭터의 아이템을 합산 검색",
     srcBag = "가방", srcBank = "은행", srcMail = "받은 우편",
     lblTotalCount = "합계: %d", lblCharsCount = "%d명",
     globalSearchAllHint = "은행, 가방, 받은 우편에서 아이템을 검색하려면 이름을 입력하세요.",
-  },
-  zhCN = {
+  })
+end
+if TABLES.zhCN then
+  mergeLocaleExt("zhCN", {
     secGlobalSearchAll = "全局搜索",
     chkUnifyChars = "合并所有角色", chkSearchBags = "背包", chkSearchBanks = "银行", chkSearchMail = "邮件",
     lblAllCharsUnified = "所有角色（合并）", lblAllCharsSub = "跨角色合并搜索所有物品",
     srcBag = "背包", srcBank = "银行", srcMail = "收件箱",
     lblTotalCount = "总计：%d", lblCharsCount = "%d 个角色",
     globalSearchAllHint = "输入物品名称，搜索所有角色的银行、背包与未领取邮件。",
-  },
-  zhTW = {
+  })
+end
+if TABLES.zhTW then
+  mergeLocaleExt("zhTW", {
     secGlobalSearchAll = "全域搜尋",
     chkUnifyChars = "合併所有角色", chkSearchBags = "背包", chkSearchBanks = "銀行", chkSearchMail = "郵件",
     lblAllCharsUnified = "所有角色（合併）", lblAllCharsSub = "跨角色合併搜尋所有物品",
     srcBag = "背包", srcBank = "銀行", srcMail = "收件匣",
     lblTotalCount = "總計：%d", lblCharsCount = "%d 個角色",
     globalSearchAllHint = "輸入物品名稱，搜尋所有角色的銀行、背包與未領取郵件。",
-  },
-}
-for code, ext in pairs(CROSS_SEARCH_LOCALES) do
-  if TABLES[code] then
-    for k, v in pairs(ext) do TABLES[code][k] = v end
-  end
+  })
 end
 
 local BANK_BAG_SLOT_LOCALES = {
@@ -1415,7 +1439,12 @@ local BANK_BAG_SLOT_LOCALES = {
     bankBagSlotBuyHint = "Нажмите 2x для покупки",
     btnBuyConfirmShort = "Купить?",
   },
-  koKR = {
+}
+for code, ext in pairs(BANK_BAG_SLOT_LOCALES) do
+  mergeLocaleExt(code, ext)
+end
+if TABLES.koKR then
+  mergeLocaleExt("koKR", {
     bankBagSlotEmpty = "은행 가방 칸 %d (비어 있음)",
     bankBagSlotEmptyTip = "가방을 여기에 놓거나 가방을 든 채 클릭하여 장착하세요.",
     bankBagSlotLocked = "잠긴 은행 가방 칸",
@@ -1423,8 +1452,10 @@ local BANK_BAG_SLOT_LOCALES = {
     bankBagSlotFilterTip = "클릭: 필터 · 드래그: 교체/해제",
     bankBagSlotBuyHint = "두 번 클릭해 구매",
     btnBuyConfirmShort = "구매?",
-  },
-  zhCN = {
+  })
+end
+if TABLES.zhCN then
+  mergeLocaleExt("zhCN", {
     bankBagSlotEmpty = "银行背包栏 %d（空）",
     bankBagSlotEmptyTip = "将背包拖到此处或拿起背包点击以装备。",
     bankBagSlotLocked = "未解锁银行背包栏",
@@ -1432,8 +1463,10 @@ local BANK_BAG_SLOT_LOCALES = {
     bankBagSlotFilterTip = "点击：筛选 · 拖动：替换/卸下",
     bankBagSlotBuyHint = "双击购买",
     btnBuyConfirmShort = "购买？",
-  },
-  zhTW = {
+  })
+end
+if TABLES.zhTW then
+  mergeLocaleExt("zhTW", {
     bankBagSlotEmpty = "銀行背包欄 %d（空）",
     bankBagSlotEmptyTip = "將背包拖到此處或拿起背包點擊以裝備。",
     bankBagSlotLocked = "未解鎖銀行背包欄",
@@ -1441,12 +1474,7 @@ local BANK_BAG_SLOT_LOCALES = {
     bankBagSlotFilterTip = "點擊：篩選 · 拖曳：替換/卸下",
     bankBagSlotBuyHint = "點擊兩次購買",
     btnBuyConfirmShort = "購買？",
-  },
-}
-for code, ext in pairs(BANK_BAG_SLOT_LOCALES) do
-  if TABLES[code] then
-    for k, v in pairs(ext) do TABLES[code][k] = v end
-  end
+  })
 end
 
 local ALIASES = {

@@ -347,9 +347,10 @@ local function queueSnapshot()
   end)
 end
 
-events:SetScript("OnEvent", function(_, event, arg1)
+events:SetScript("OnEvent", function(_, event, arg1, arg2)
   if event == "ADDON_LOADED" then
     if arg1 ~= ADDON then return end
+    events:UnregisterEvent("ADDON_LOADED")
     ensureDB()
     ns.UpdateLanguage()
     if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
@@ -361,9 +362,14 @@ events:SetScript("OnEvent", function(_, event, arg1)
 
   if event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
     ensureDB()
-    if ns.Compat and ns.Compat.InitInputMode then ns.Compat.InitInputMode() end
-    ns.UpdateLanguage()
-    if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
+    if ns.Compat and ns.Compat.livePadActive == nil and ns.Compat.InitInputMode then
+      ns.Compat.InitInputMode()
+    end
+    if event == "PLAYER_LOGIN" or not ns._loginInitialized then
+      ns._loginInitialized = true
+      ns.UpdateLanguage()
+      if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
+    end
     return
   end
 
@@ -434,10 +440,12 @@ events:SetScript("OnEvent", function(_, event, arg1)
   if event == "PLAYERBANKSLOTS_CHANGED" or event == "PLAYERBANKBAGSLOTS_CHANGED"
       or event == "BANK_BAG_SLOT_FLAGS_UPDATED" or event == "PLAYERREAGENTBANKSLOTS_CHANGED"
       or event == "BANK_TABS_CHANGED" or event == "BANK_TAB_SETTINGS_UPDATED" or event == "BAG_UPDATE_DELAYED" then
+    local panelShown = ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown()
     if ns.Compat and ns.Compat.InvalidateBindCache then ns.Compat.InvalidateBindCache() end
+    if not ns.bankOpen and not panelShown then return end
     if ns.bankOpen then queueSnapshot() end
     if ns.Engine and ns.Engine.OnBankUpdate then ns.Engine:OnBankUpdate() end
-    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+    if panelShown then
       ns.Panel:RequestRefresh()
     end
     return
@@ -445,10 +453,12 @@ events:SetScript("OnEvent", function(_, event, arg1)
 
   if event == "GET_ITEM_INFO_RECEIVED" then
     if arg2 == false then return end
+    local panelShown = ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown()
+    if not ns.bankOpen and not panelShown then return end
     if ns.Compat and ns.Compat.InvalidateBindCache then ns.Compat.InvalidateBindCache() end
     if ns.Engine and ns.Engine.InvalidateSortCache then ns.Engine:InvalidateSortCache() end
     if ns.bankOpen then queueSnapshot() end
-    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+    if panelShown then
       ns.ScheduleOnce("pbk_iteminfo", 0.10, function()
         if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
           ns.Panel:RequestRefresh()
@@ -459,8 +469,10 @@ events:SetScript("OnEvent", function(_, event, arg1)
   end
 
   if event == "ITEM_LOCK_CHANGED" then
+    local panelShown = ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown()
+    if not ns.bankOpen and not panelShown then return end
     if ns.Engine and ns.Engine.OnBankUpdate then ns.Engine:OnBankUpdate() end
-    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.activeTab == "vault" then
+    if panelShown and ns.Panel.activeTab == "vault" then
       ns.Panel:RequestRefresh()
     end
     return
