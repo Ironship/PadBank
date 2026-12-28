@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.19
+
+- **Public Item Overlay API (`PadBankAPI`)**:
+  - Added non-interactive `pbkOverlayHost` frames on **Vault**, **Transfer → Deposit**, and **Transfer → Withdraw** item slots, matching `PadBag`'s `pbOverlayHost` contract.
+  - Exposed `PadBankAPI.RegisterItemOverlay(id, callback)`, `PadBankAPI.UnregisterItemOverlay(id)`, and `PadBankAPI.RefreshItemOverlays()` so companion addons such as **DoesItDiePlus / UsefulPlatesAndTooltips** can render green upgrade / red downgrade arrows across live & offline bank grids and deposit bag grids (passing `bag`, `slot`, `itemID`, `itemLink`, `count`, `quality`, `offline`, `isWarband`, and `host`).
+  - Automatically updates and clears overlays on tab switches, search/category filters, pagination, slot emptying, and Warband/Character vault switching.
+
 ## 0.1.18
 
 - **Fixed Broken Icons & Missing Glyphs**:

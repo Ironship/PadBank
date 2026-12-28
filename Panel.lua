@@ -367,6 +367,23 @@ local function attachSlotHover(btn, visualParent)
   return hover
 end
 
+-- Dedicated non-interactive overlay host above pbkHover for external item badges
+-- (e.g. DoesItDiePlus / UsefulPlatesAndTooltips upgrade arrows), matching PadBag's pbOverlayHost.
+local function attachSlotOverlayHost(btn, visualParent)
+  local host = visualParent or btn
+  local overlay = CreateFrame("Frame", nil, host)
+  overlay:SetAllPoints(host)
+  overlay:EnableMouse(false)
+  if type(overlay.SetFrameStrata) == "function" and type(host.GetFrameStrata) == "function" then
+    pcall(overlay.SetFrameStrata, overlay, host:GetFrameStrata() or "MEDIUM")
+  end
+  if type(overlay.SetFrameLevel) == "function" and type(host.GetFrameLevel) == "function" then
+    pcall(overlay.SetFrameLevel, overlay, (host:GetFrameLevel() or 1) + 2)
+  end
+  overlay:Show()
+  return overlay
+end
+
 local function makeSolidRow(parent, height, slotSize, iconPath, onClick)
   local okTpl, btn = pcall(CreateFrame, "Button", nil, parent, "BackdropTemplate")
   if not okTpl or type(btn) ~= "table" then btn = CreateFrame("Button", nil, parent) end
@@ -1403,6 +1420,7 @@ local function createBankSlotButton(parent)
     if GameTooltip then GameTooltip:Hide() end
   end)
   s.pbkHover = attachSlotHover(s)
+  s.pbkOverlayHost = attachSlotOverlayHost(s)
   return s
 end
 
@@ -2173,6 +2191,7 @@ local function buildDepositPanes(leftPane, rightPane)
       if GameTooltip then GameTooltip:Hide() end
     end)
     s.pbkHover = attachSlotHover(s)
+    s.pbkOverlayHost = attachSlotOverlayHost(s)
     ui.slots[i] = s
   end
 
@@ -2373,6 +2392,7 @@ local function buildWithdrawPanes(leftPane, rightPane)
       if GameTooltip then GameTooltip:Hide() end
     end)
     s.pbkHover = attachSlotHover(s)
+    s.pbkOverlayHost = attachSlotOverlayHost(s)
     ui.slots[i] = s
   end
 
@@ -3180,9 +3200,14 @@ function Panel:LayoutPanes(slotCount, groups)
         vui.groupHeaders[hi]:Hide()
       end
       for i = slotIdx + 1, #vui.slots do
-        vui.slots[i].pbkRec = nil
-        vui.slots[i].pbkPadFocus = false
-        vui.slots[i]:Hide()
+        local s = vui.slots[i]
+        s.pbkRec = nil
+        s.pbkPadFocus = false
+        s:Hide()
+        if s._pbkHadOverlay then
+          self:UpdateSlotOverlays(s, nil)
+          s._pbkHadOverlay = false
+        end
       end
     else
       for hi = 1, #(vui.groupHeaders or {}) do
@@ -3201,6 +3226,10 @@ function Panel:LayoutPanes(slotCount, groups)
           s.pbkRec = nil
           s.pbkPadFocus = false
           s:Hide()
+          if s._pbkHadOverlay then
+            self:UpdateSlotOverlays(s, nil)
+            s._pbkHadOverlay = false
+          end
         end
       end
     end
@@ -4829,6 +4858,13 @@ function Panel:Refresh()
         s:SetAlpha(0.35)
       end
       s:Show()
+      if rec and not rec.empty then
+        self:UpdateSlotOverlays(s, rec, isWarband)
+        s._pbkHadOverlay = true
+      elseif s._pbkHadOverlay then
+        self:UpdateSlotOverlays(s, nil)
+        s._pbkHadOverlay = false
+      end
     end
 
     -- Sticky Bank Tabs / Classic Bag Slots Strip + Dedicated Buy Slot/Tab Button
@@ -5056,11 +5092,17 @@ function Panel:Refresh()
         end
         s:SetAlpha(rec.allowedInVault and 1.0 or 0.55)
         s:Show()
+        self:UpdateSlotOverlays(s, rec, false)
+        s._pbkHadOverlay = true
       else
         s.pbkBagRec = nil
         s.pbkDimmed = true
         s.pbkPadFocus = false
         s:Hide()
+        if s._pbkHadOverlay then
+          self:UpdateSlotOverlays(s, nil)
+          s._pbkHadOverlay = false
+        end
       end
     end
 
@@ -5140,11 +5182,17 @@ function Panel:Refresh()
         end
         s:SetAlpha(rec.offline and 0.75 or 1.0)
         s:Show()
+        self:UpdateSlotOverlays(s, rec, isWarband)
+        s._pbkHadOverlay = true
       else
         s.pbkWithRec = nil
         s.pbkDimmed = true
         s.pbkPadFocus = false
         s:Hide()
+        if s._pbkHadOverlay then
+          self:UpdateSlotOverlays(s, nil)
+          s._pbkHadOverlay = false
+        end
       end
     end
 
@@ -5452,6 +5500,102 @@ function Panel:Refresh()
     local ok = ns.Gamepad:SyncSelection()
     if hadSel and not ok and ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() and self.frame.pbkPadActive ~= false and not self.bagFocus then
       self:SelectInitialNode()
+    end
+  end
+end
+
+function Panel:RegisterItemOverlay(id, callback)
+  if type(id) ~= "string" or id == "" or type(callback) ~= "function" then return false end
+  self.itemOverlays = self.itemOverlays or {}
+  self.itemOverlays[id] = callback
+  if self.frame and self.frame:IsShown() then
+    self:RefreshItemOverlays()
+  end
+  return true
+end
+
+function Panel:UnregisterItemOverlay(id)
+  if type(id) ~= "string" or not self.itemOverlays then return end
+  local cb = self.itemOverlays[id]
+  self.itemOverlays[id] = nil
+  if type(cb) == "function" then
+    local noMore = next(self.itemOverlays) == nil
+    local function clearPool(pool)
+      if type(pool) ~= "table" then return end
+      for _, s in ipairs(pool) do
+        pcall(cb, s, nil)
+        if noMore then s._pbkHadOverlay = false end
+      end
+    end
+    clearPool(self.vaultUI and self.vaultUI.slots)
+    clearPool(self.depUI and self.depUI.slots)
+    clearPool(self.withUI and self.withUI.slots)
+  end
+end
+
+function Panel:UpdateSlotOverlays(slotBtn, rec, isWarband)
+  if not self.itemOverlays or next(self.itemOverlays) == nil or not slotBtn then return end
+  local data = nil
+  if rec and not rec.empty then
+    data = {
+      bag = rec.bag,
+      slot = rec.slot,
+      itemID = rec.itemID,
+      itemLink = rec.link,
+      count = rec.count,
+      quality = rec.quality,
+      offline = rec.offline == true,
+      isWarband = isWarband == true,
+      host = slotBtn.pbkOverlayHost or slotBtn,
+    }
+  end
+  for _, cb in pairs(self.itemOverlays) do
+    if type(cb) == "function" then
+      pcall(cb, slotBtn, data)
+    end
+  end
+end
+
+function Panel:RefreshItemOverlays()
+  if not (self.itemOverlays and next(self.itemOverlays) ~= nil) then return end
+  if not (self.frame and self.frame:IsShown()) then return end
+  local tab = self.activeTab or "vault"
+  local isWarband = (ns.Engine and ns.Engine.vaultType == "warband") == true
+  if tab == "vault" and self.vaultUI and self.vaultUI.slots then
+    for _, s in ipairs(self.vaultUI.slots) do
+      if s:IsShown() then
+        local rec = s.pbkRec
+        local has = rec and not rec.empty
+        self:UpdateSlotOverlays(s, has and rec or nil, isWarband)
+        s._pbkHadOverlay = has == true
+      elseif s._pbkHadOverlay then
+        self:UpdateSlotOverlays(s, nil)
+        s._pbkHadOverlay = false
+      end
+    end
+  elseif tab == "transfer" and (self.transferDir or "deposit") ~= "withdraw" and self.depUI and self.depUI.slots then
+    for _, s in ipairs(self.depUI.slots) do
+      if s:IsShown() then
+        local rec = s.pbkBagRec
+        local has = rec and not rec.empty
+        self:UpdateSlotOverlays(s, has and rec or nil, false)
+        s._pbkHadOverlay = has == true
+      elseif s._pbkHadOverlay then
+        self:UpdateSlotOverlays(s, nil)
+        s._pbkHadOverlay = false
+      end
+    end
+  elseif tab == "transfer" and self.transferDir == "withdraw" and self.withUI and self.withUI.slots then
+    for _, s in ipairs(self.withUI.slots) do
+      if s:IsShown() then
+        local rec = s.pbkWithRec
+        local has = rec and not rec.empty
+        self:UpdateSlotOverlays(s, has and rec or nil, isWarband)
+        s._pbkHadOverlay = has == true
+      elseif s._pbkHadOverlay then
+        self:UpdateSlotOverlays(s, nil)
+        s._pbkHadOverlay = false
+      end
     end
   end
 end

@@ -4,7 +4,7 @@ local ADDON, ns = ...
 ns.ADDON = ADDON
 ns.VERSION = (type(C_AddOns) == "table" and type(C_AddOns.GetAddOnMetadata) == "function" and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
   or (type(GetAddOnMetadata) == "function" and GetAddOnMetadata(ADDON, "Version"))
-  or "0.1.18"
+  or "0.1.19"
 
 local DEFAULTS = {
   enabled = true,
@@ -661,6 +661,23 @@ _G.PadBankAPI = {
   SyncDock = function()
     if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.ApplyPosition then
       ns.Panel:ApplyPosition()
+    end
+  end,
+  RegisterItemOverlay = function(id, callback)
+    ensureDB()
+    if ns.Panel and ns.Panel.RegisterItemOverlay then
+      return ns.Panel:RegisterItemOverlay(id, callback)
+    end
+    return false
+  end,
+  UnregisterItemOverlay = function(id)
+    if ns.Panel and ns.Panel.UnregisterItemOverlay then
+      ns.Panel:UnregisterItemOverlay(id)
+    end
+  end,
+  RefreshItemOverlays = function()
+    if ns.Panel and ns.Panel.RefreshItemOverlays then
+      ns.Panel:RefreshItemOverlays()
     end
   end,
 }
