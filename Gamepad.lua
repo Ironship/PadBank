@@ -102,8 +102,17 @@ local function focusedPadBankEditBox()
   local focus = GetCurrentKeyBoardFocus()
   if not focus then return nil end
   local target = Gamepad:ActiveTarget()
-  if target and isDescendantOf(focus, target) then return focus end
+  if target and (isDescendantOf(focus, target)
+      or (type(target.pbkPopup) == "table" and isDescendantOf(focus, target.pbkPopup))) then
+    return focus
+  end
   return nil
+end
+
+function Gamepad:NotifyInputActivity(isPad)
+  if ns.Compat and ns.Compat.NotifyInputActivity then
+    ns.Compat.NotifyInputActivity(isPad)
+  end
 end
 
 local function hasRealKeyboardFocus()
@@ -654,6 +663,7 @@ local function ensureMark()
 
   f:Hide()
   mark = f
+  Gamepad.mark = f
   return f
 end
 
@@ -668,18 +678,22 @@ local function positionMark(host, node)
   local m = ensureMark()
   local parentFrame = (type(host.pbkPopup) == "table" and isVisible(host.pbkPopup)) and host.pbkPopup or host
   local targetRect = getHighlightTarget(node)
-  m:SetParent(parentFrame)
-  m:SetScale(1)
-  m:ClearAllPoints()
-  m:SetPoint("TOPLEFT", targetRect, "TOPLEFT", -2, 2)
-  m:SetPoint("BOTTOMRIGHT", targetRect, "BOTTOMRIGHT", 2, -2)
   local baseStrata = parentFrame:GetFrameStrata() or "MEDIUM"
   local baseLvl = math.max(targetRect:GetFrameLevel() or 1, parentFrame:GetFrameLevel() or 10) + 12
-  m:SetFrameStrata(baseStrata)
-  m:SetFrameLevel(baseLvl)
   local showArrow = (node.pbkShowArrow == true) and ((targetRect:GetWidth() or 0) >= 120)
-  m.arrow:SetShown(showArrow)
-  m:Show()
+  if ns.Anim and ns.Anim.PositionGamepadMark then
+    ns.Anim:PositionGamepadMark(m, parentFrame, targetRect, baseStrata, baseLvl, showArrow)
+  else
+    m:SetParent(parentFrame)
+    m:SetScale(1)
+    m:ClearAllPoints()
+    m:SetPoint("TOPLEFT", targetRect, "TOPLEFT", -2, 2)
+    m:SetPoint("BOTTOMRIGHT", targetRect, "BOTTOMRIGHT", 2, -2)
+    m:SetFrameStrata(baseStrata)
+    m:SetFrameLevel(baseLvl)
+    m.arrow:SetShown(showArrow)
+    m:Show()
+  end
 end
 
 local function isSelectableNode(host, node)
@@ -703,12 +717,18 @@ function Gamepad:ClearSelection()
   if self.selectedNode then fireScript(self.selectedNode, "OnLeave") end
   self.selectedNode = nil
   self.selectedHost = nil
-  if mark then mark:Hide() end
+  if mark then
+    if ns.Anim and ns.Anim.StopGamepadMark then ns.Anim:StopGamepadMark(self.mark or mark) end
+    mark:Hide()
+  end
 end
 
 function Gamepad:SyncSelection()
   if not self.selectedNode then
-    if mark and mark:IsShown() then mark:Hide() end
+    if mark and mark:IsShown() then
+      if ns.Anim and ns.Anim.StopGamepadMark then ns.Anim:StopGamepadMark(self.mark or mark) end
+      mark:Hide()
+    end
     return false
   end
   if not ns.Compat.IsGamepadMode() or ns.Compat.InCombat() then
@@ -737,8 +757,11 @@ local function clearCollectScratch()
 end
 
 function Gamepad:SelectNode(host, node)
-  self:ClearSelection()
-  if not host or not node or not isVisible(node) then return end
+  if not host or not node or not isVisible(node) then
+    self:ClearSelection()
+    return
+  end
+  if self.selectedNode then fireScript(self.selectedNode, "OnLeave") end
   self.selectedHost = host
   self.selectedNode = node
   if type(host.pbkOnSelectNode) == "function" then
@@ -936,7 +959,7 @@ function Gamepad:Navigate(host, key)
     else
       fireScript(node, "OnClick", "LeftButton")
     end
-    if not isVisible(node) then self:ClearSelection() end
+    if self.selectedNode == node and not isVisible(node) then self:ClearSelection() end
     return true
   end
   return false

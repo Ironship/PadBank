@@ -71,6 +71,7 @@ local function buildOfflineRecord(it)
     slot = it.slot,
     empty = false,
     offline = true,
+    isBound = it.isBound == true,
     itemID = it.id,
     link = it.link,
     name = it.name or ("Item #" .. tostring(it.id)),
@@ -409,10 +410,11 @@ function Engine:FindDepositTarget(itemID, stackCount, maxStack, isCraftingReagen
   return nil, nil
 end
 
-function Engine:FindWithdrawTarget(itemID, maxStack, isCraftingReagent)
+function Engine:FindWithdrawTarget(itemID, maxStack, isCraftingReagent, minFitCount)
   local keepFree = (ns.db and tonumber(ns.db.keepFreeSlots)) or 0
   local freeGeneral = ns.Compat.CountFreeBagSlots()
   local emptySlot = nil
+  local needFit = tonumber(minFitCount) or 1
 
   for _, bag in ipairs(ns.Compat.GetPlayerBagIDs()) do
     local n = ns.Compat.GetBagNumSlots(bag)
@@ -422,8 +424,10 @@ function Engine:FindWithdrawTarget(itemID, maxStack, isCraftingReagent)
       for slot = 1, n do
         local info = ns.Compat.GetBagItemInfo(bag, slot)
         if info then
-          -- Always allow merging onto an existing partial stack!
-          if not info.locked and info.itemID == itemID and (maxStack or 1) > 1 and (info.count or 1) < maxStack then
+          -- Merge onto an existing partial stack only when it can fit the incoming split (or any merge if full stack).
+          if not info.locked and info.itemID == itemID and (maxStack or 1) > 1
+              and (info.count or 1) < maxStack
+              and (minFitCount == nil or ((maxStack - (info.count or 1)) >= needFit)) then
             return bag, slot
           end
         elseif not emptySlot then
@@ -437,6 +441,52 @@ function Engine:FindWithdrawTarget(itemID, maxStack, isCraftingReagent)
 
   if emptySlot then return emptySlot[1], emptySlot[2] end
   return nil, nil
+end
+
+local function getNeededCountForRec(needed, rec)
+  if not needed or not rec or rec.empty then return 0 end
+  local ck = (ns.Requests and ns.Requests.CanonicalItemKey)
+    and ns.Requests:CanonicalItemKey(rec.itemID, rec.name, rec.link) or ""
+  if ck ~= "" and needed.byKey and (needed.byKey[ck] or 0) > 0 then
+    return tonumber(needed.byKey[ck]) or 0
+  end
+  if rec.itemID and rec.itemID ~= 82800 and (ck == "" or not ck:find(":", 1, true))
+      and needed.byID and (needed.byID[rec.itemID] or 0) > 0 then
+    return tonumber(needed.byID[rec.itemID]) or 0
+  end
+  if needed.byName and next(needed.byName) ~= nil then
+    local cleanName = tostring(rec.name or ""):match("^%s*(.-)%s*$") or ""
+    if cleanName ~= "" then
+      local nl = ns.Compat.LowerUTF8(cleanName)
+      if (needed.byName[nl] or 0) > 0 then
+        return tonumber(needed.byName[nl]) or 0
+      end
+    end
+  end
+  return 0
+end
+
+function Engine:GetNeededRequestedFromBank(forceRefresh)
+  if self.vaultType == "warband" or not (ns.Requests and ns.Requests.GetCurrentCharFulfillment) then
+    return { byKey = {}, byID = {}, byName = {} }, 0, 0
+  end
+  local ful = ns.Requests:GetCurrentCharFulfillment(forceRefresh)
+  local byKey = (ful and ful.neededFromBankByKey) or {}
+  local byID = (ful and ful.neededFromBankByID) or {}
+  local byName = (ful and ful.neededFromBankByName) or {}
+  local types, units = 0, 0
+  if ful and type(ful.totalBankTypes) == "number" then
+    types = ful.totalBankTypes
+    units = tonumber(ful.totalBankUnits) or 0
+  else
+    for _, n in pairs(byKey) do
+      if n > 0 then
+        types = types + 1
+        units = units + n
+      end
+    end
+  end
+  return { byKey = byKey, byID = byID, byName = byName }, types, units
 end
 
 function Engine:DepositSingle(bag, slot)
@@ -541,6 +591,9 @@ function Engine:Finish(reason, customSummary)
   local chainMode = self._chainNextMode
   self._chainNextMode = nil
   self:InvalidateSortCache()
+  if ns.Requests and ns.Requests.InvalidateCache then ns.Requests:InvalidateCache() end
+  local kind = (mode == "sort_bank") and "sort" or (isWithdrawMode(mode) and "withdraw" or "deposit")
+  if ns.Panel and ns.Panel.OnEngineFinish then ns.Panel:OnEngineFinish(kind, reason) end
   if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
   if chainMode and reason == "done" and ns.bankOpen and not ns.Compat.InCombat() then
     ns.ScheduleOnce("pbk_chain_next", 0.15, function()
@@ -571,16 +624,51 @@ function Engine:OnBankClosed()
   if self.running then self:Finish("silent") end
 end
 
-function Engine:OnBankUpdate()
+local function slotStateChanged(bag, slot, oldItemID, oldCount)
+  local cur = ns.Compat.GetBagItemInfo(bag, slot)
+  if oldItemID == nil then
+    return cur ~= nil
+  end
+  return (not cur) or (cur.itemID ~= oldItemID) or (cur.count ~= oldCount)
+end
+
+local function checkPendingMove(pm, event)
+  if not pm then return true, true end
+  local srcChanged = slotStateChanged(pm.bag, pm.slot, pm.itemID, pm.count)
+  if not srcChanged then return false, false end
+  if pm.dstBag ~= nil and pm.dstSlot ~= nil then
+    local dstChanged = slotStateChanged(pm.dstBag, pm.dstSlot, pm.dstItemID, pm.dstCount)
+    if dstChanged then return true, true end
+    if pm.isWithdraw then
+      if event == "BAG_UPDATE_DELAYED" then
+        pm.bagDelayedAfterSrc = true
+      end
+      if pm.bagDelayedAfterSrc then return true, true end
+    end
+    return false, true
+  end
+  return true, true
+end
+
+function Engine:OnBankUpdate(event)
   self:InvalidateSortCache()
-  -- Gently advance step timer only after a brief minimum floor so server bag state has settled.
+  -- Gently advance step timer only once BOTH source and (for withdraws) destination bag state have settled.
   if self.running and self.pendingMove then
-    local info = ns.Compat.GetBagItemInfo(self.pendingMove.bag, self.pendingMove.slot)
-    if (not info) or info.itemID ~= self.pendingMove.itemID or info.count ~= self.pendingMove.count then
+    local pm = self.pendingMove
+    local confirmed = checkPendingMove(pm, event)
+    if confirmed then
       self.pendingMove = nil
+      self.failCounts[pm.key] = nil
+      if pm.isWithdraw and ns.Requests and ns.Requests.InvalidateCache then
+        ns.Requests:InvalidateCache()
+      end
       self.lastActionTime = math.min(self.lastActionTime or 0, GetTime() - 0.04)
     end
   end
+end
+
+function Engine:OnBagUpdate()
+  self:OnBankUpdate("BAG_UPDATE_DELAYED")
 end
 
 local function matchesBatchDeposit(rec, mode, profKey, bankCounts)
@@ -833,23 +921,33 @@ function Engine:Step()
   -- 1. If a previous move is still awaiting server confirmation, verify it resolved first!
   if self.pendingMove then
     local pm = self.pendingMove
-    local cur = ns.Compat.GetBagItemInfo(pm.bag, pm.slot)
-    local changed = (not cur) or (cur.itemID ~= pm.itemID) or (cur.count ~= pm.count)
-    if changed then
+    local confirmed, srcChanged = checkPendingMove(pm, nil)
+    if confirmed then
       -- Confirmed! Notice we do NOT skip pm.key when count merely decreased (partial stack merge),
       -- so the remaining stack in this slot automatically finishes depositing/withdrawing next tick!
       self.pendingMove = nil
       self.failCounts[pm.key] = nil
+      if pm.isWithdraw and ns.Requests and ns.Requests.InvalidateCache then
+        ns.Requests:InvalidateCache()
+      end
     else
       if (now - pm.at) < 0.45 then
         self.lastActionTime = now
-        return -- still waiting on server BAG_UPDATE_DELAYED
+        return -- still waiting on server destination slot / BAG_UPDATE_DELAYED
       end
-      -- Timed out with zero change: retry once, then skip genuinely unmovable slot
-      self.failCounts[pm.key] = (self.failCounts[pm.key] or 0) + 1
       self.pendingMove = nil
-      if self.failCounts[pm.key] >= 2 then
-        self.skipped[pm.key] = true
+      if srcChanged then
+        -- Source bank slot changed and 0.45s fallback elapsed: treat as settled without skipping.
+        self.failCounts[pm.key] = nil
+        if pm.isWithdraw and ns.Requests and ns.Requests.InvalidateCache then
+          ns.Requests:InvalidateCache()
+        end
+      else
+        -- Timed out with zero change: retry once, then skip genuinely unmovable slot
+        self.failCounts[pm.key] = (self.failCounts[pm.key] or 0) + 1
+        if self.failCounts[pm.key] >= 2 then
+          self.skipped[pm.key] = true
+        end
       end
     end
   end
@@ -887,6 +985,7 @@ function Engine:Step()
       if type(ClearCursor) == "function" then pcall(ClearCursor) end
       self.stepsDone = self.stepsDone + 1
       self.statusText = ns.L("statusSortingBank", self.stepsDone)
+      if ns.Panel and ns.Panel.OnEngineSlotTouch then ns.Panel:OnEngineSlotTouch(dB, dS, "combine") end
       if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
       return
     end
@@ -903,12 +1002,64 @@ function Engine:Step()
     self.stepsDone = self.stepsDone + 1
     self.stepsTotal = math.max(self.stepsTotal, self.stepsDone + 4)
     self.statusText = ns.L("statusSortingBank", self.stepsDone)
+    if ns.Panel and ns.Panel.OnEngineSlotTouch then ns.Panel:OnEngineSlotTouch(bB, bS, "sort") end
     if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
     return
   end
 
-  -- 3. Batch Withdraw modes (reagents, category, profession, or active Vault filter!)
+  -- 3. Batch Withdraw modes (reagents, category, profession, requested, or active Vault filter!)
+  if self.mode == "withdraw_requested" then
+    local needed = self:GetNeededRequestedFromBank(true)
+    local sawBagFull = false
+    for _, c in ipairs(bankContainers) do
+      for slot = 1, (c.slots or 0) do
+        local rec = self:BuildLiveRecord(c.bagID, slot, c)
+        if not rec.empty and not rec.locked and rec.itemID then
+          local need = getNeededCountForRec(needed, rec)
+          if need > 0 then
+            local bind = ns.Compat.GetBagItemBindState and ns.Compat.GetBagItemBindState(c.bagID, slot, rec.isBound, rec.bindType, rec.link) or nil
+            local key = c.bagID .. ":" .. slot .. ":" .. rec.itemID
+            if bind ~= "soulbound" and not self.skipped[key] then
+              local wantSplit = (rec.count or 1) > need
+              local dB, dS = self:FindWithdrawTarget(rec.itemID, rec.maxStack, rec.isCraftingReagent, wantSplit and need or nil)
+              if not dB then
+                sawBagFull = true
+              else
+                local dstInfo = ns.Compat.GetBagItemInfo(dB, dS)
+                self.lastActionTime = now
+                self.pendingMove = {
+                  bag = c.bagID, slot = slot, itemID = rec.itemID, count = rec.count,
+                  dstBag = dB, dstSlot = dS,
+                  dstItemID = dstInfo and dstInfo.itemID or nil,
+                  dstCount = dstInfo and dstInfo.count or 0,
+                  isWithdraw = true,
+                  key = key, at = now,
+                }
+                if type(ClearCursor) == "function" then pcall(ClearCursor) end
+                if wantSplit then
+                  ns.Compat.SplitBagItem(c.bagID, slot, need)
+                else
+                  ns.Compat.PickupBagItem(c.bagID, slot)
+                end
+                ns.Compat.PickupBagItem(dB, dS)
+                if type(ClearCursor) == "function" then pcall(ClearCursor) end
+                self.stepsDone = self.stepsDone + 1
+                self.statusText = ns.L("statusWithdrawing", self.stepsDone)
+                if ns.Panel and ns.Panel.OnEngineSlotTouch then ns.Panel:OnEngineSlotTouch(c.bagID, slot, "withdraw") end
+                if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
+                return
+              end
+            end
+          end
+        end
+      end
+    end
+    self:Finish(sawBagFull and "bagsfull" or "done")
+    return
+  end
+
   if isWithdrawMode(self.mode) then
+    local sawBagFull = false
     for _, c in ipairs(bankContainers) do
       if (not self.filterTabIdx) or c.index == self.filterTabIdx then
       for slot = 1, (c.slots or 0) do
@@ -918,25 +1069,34 @@ function Engine:Step()
           if not self.skipped[key] then
             local dB, dS = self:FindWithdrawTarget(rec.itemID, rec.maxStack, rec.isCraftingReagent)
             if not dB then
-              self:Finish("bagsfull")
+              sawBagFull = true
+            else
+              local dstInfo = ns.Compat.GetBagItemInfo(dB, dS)
+              self.lastActionTime = now
+              self.pendingMove = {
+                bag = c.bagID, slot = slot, itemID = rec.itemID, count = rec.count,
+                dstBag = dB, dstSlot = dS,
+                dstItemID = dstInfo and dstInfo.itemID or nil,
+                dstCount = dstInfo and dstInfo.count or 0,
+                isWithdraw = true,
+                key = key, at = now,
+              }
+              if type(ClearCursor) == "function" then pcall(ClearCursor) end
+              ns.Compat.PickupBagItem(c.bagID, slot)
+              ns.Compat.PickupBagItem(dB, dS)
+              if type(ClearCursor) == "function" then pcall(ClearCursor) end
+              self.stepsDone = self.stepsDone + 1
+              self.statusText = ns.L("statusWithdrawing", self.stepsDone)
+              if ns.Panel and ns.Panel.OnEngineSlotTouch then ns.Panel:OnEngineSlotTouch(c.bagID, slot, "withdraw") end
+              if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
               return
             end
-            self.lastActionTime = now
-            self.pendingMove = { bag = c.bagID, slot = slot, itemID = rec.itemID, count = rec.count, key = key, at = now }
-            if type(ClearCursor) == "function" then pcall(ClearCursor) end
-            ns.Compat.PickupBagItem(c.bagID, slot)
-            ns.Compat.PickupBagItem(dB, dS)
-            if type(ClearCursor) == "function" then pcall(ClearCursor) end
-            self.stepsDone = self.stepsDone + 1
-            self.statusText = ns.L("statusWithdrawing", self.stepsDone)
-            if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
-            return
           end
         end
       end
       end
     end
-    self:Finish("done")
+    self:Finish(sawBagFull and "bagsfull" or "done")
     return
   end
 
@@ -966,6 +1126,7 @@ function Engine:Step()
             if type(ClearCursor) == "function" then pcall(ClearCursor) end
             self.stepsDone = self.stepsDone + 1
             self.statusText = ns.L("statusDepositing", self.stepsDone, math.max(self.stepsTotal, self.stepsDone))
+            if ns.Panel and ns.Panel.OnEngineSlotTouch then ns.Panel:OnEngineSlotTouch(dstBag, dstSlot, "deposit") end
             if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
             return
           end
@@ -1008,7 +1169,20 @@ function Engine:StartBatch(mode, profKey, filterCat, filterSearch, filterTabIdx)
   self:ScanVault(self.vaultType, nil, "all", "", false)
 
   local totalMatch = 0
-  if isWithdrawMode(mode) then
+  if mode == "withdraw_requested" then
+    local needed = self:GetNeededRequestedFromBank(true)
+    for _, c in ipairs(ns.Compat.GetBankContainers(self.vaultType)) do
+      for slot = 1, (c.slots or 0) do
+        local rec = self:BuildLiveRecord(c.bagID, slot, c)
+        if not rec.empty and rec.itemID and getNeededCountForRec(needed, rec) > 0 then
+          local bind = ns.Compat.GetBagItemBindState and ns.Compat.GetBagItemBindState(c.bagID, slot, rec.isBound, rec.bindType, rec.link) or nil
+          if bind ~= "soulbound" then
+            totalMatch = totalMatch + 1
+          end
+        end
+      end
+    end
+  elseif isWithdrawMode(mode) then
     for _, c in ipairs(ns.Compat.GetBankContainers(self.vaultType)) do
       if (not filterTabIdx) or c.index == filterTabIdx then
         for slot = 1, (c.slots or 0) do
@@ -1080,6 +1254,7 @@ function Engine:StartSort()
     self.statusText = self.lastSummary
     if ns.db and ns.db.printSummary then ns.Print(self.lastSummary) end
     ns.Compat.PlaySound("done")
+    if ns.Panel and ns.Panel.OnEngineFinish then ns.Panel:OnEngineFinish("sort", "done") end
     if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
     return true
   end

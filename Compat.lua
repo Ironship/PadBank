@@ -16,7 +16,7 @@ function Compat.InCombat()
   return type(InCombatLockdown) == "function" and InCombatLockdown() == true
 end
 
--- Pure Lua 5.1 UTF-8 case-folding for ASCII, Cyrillic, Latin-1, and Polish.
+-- Pure Lua 5.1 UTF-8 case-folding for ASCII, Cyrillic, Latin-1, Polish, Czech/Slovak, Hungarian, Turkish, and French.
 local UTF8_LOWER_MAP = {
   ["\195\128"]="\195\160", ["\195\129"]="\195\161", ["\195\130"]="\195\162", ["\195\131"]="\195\163",
   ["\195\132"]="\195\164", ["\195\133"]="\195\165", ["\195\134"]="\195\166", ["\195\135"]="\195\167",
@@ -26,8 +26,12 @@ local UTF8_LOWER_MAP = {
   ["\195\148"]="\195\180", ["\195\149"]="\195\181", ["\195\150"]="\195\182", ["\195\152"]="\195\184",
   ["\195\153"]="\195\185", ["\195\154"]="\195\186", ["\195\155"]="\195\187", ["\195\156"]="\195\188",
   ["\195\157"]="\195\189", ["\195\158"]="\195\190",
-  ["\196\132"]="\196\133", ["\196\134"]="\196\135", ["\196\152"]="\196\153", ["\197\129"]="\197\130",
-  ["\197\131"]="\197\132", ["\197\154"]="\197\155", ["\197\185"]="\197\186", ["\197\187"]="\197\188",
+  ["\196\132"]="\196\133", ["\196\134"]="\196\135", ["\196\140"]="\196\141", ["\196\152"]="\196\153",
+  ["\196\154"]="\196\155", ["\196\158"]="\196\159",
+  ["\197\129"]="\197\130", ["\197\131"]="\197\132", ["\197\144"]="\197\145", ["\197\146"]="\197\147",
+  ["\197\152"]="\197\153", ["\197\154"]="\197\155", ["\197\158"]="\197\159", ["\197\160"]="\197\161",
+  ["\197\174"]="\197\175", ["\197\176"]="\197\177", ["\197\184"]="\195\191", ["\197\185"]="\197\186",
+  ["\197\187"]="\197\188", ["\197\189"]="\197\190",
   ["\208\129"]="\209\145",
   ["\208\144"]="\208\176", ["\208\145"]="\208\177", ["\208\146"]="\208\178", ["\208\147"]="\208\179",
   ["\208\148"]="\208\180", ["\208\149"]="\208\181", ["\208\150"]="\208\182", ["\208\151"]="\208\183",
@@ -1485,7 +1489,19 @@ local function computeBagItemBindState(bag, slot, isBoundFlag, bindType)
   local tip = ensureScanTip()
   tip:SetOwner(WorldFrame, "ANCHOR_NONE")
   tip:ClearLines()
-  local ok = pcall(tip.SetBagItem, tip, bag, slot)
+  local ok = false
+  local mainBankID = (type(Enum) == "table" and type(Enum.BagIndex) == "table" and Enum.BagIndex.Bank) or BANK_CONTAINER or -1
+  local reagBankID = (type(Enum) == "table" and type(Enum.BagIndex) == "table" and Enum.BagIndex.Reagentbank) or REAGENTBANK_CONTAINER or -3
+  if bag == mainBankID and type(slot) == "number" and slot >= 1 and type(BankButtonIDToInvSlotID) == "function" then
+    local okId, invSlot = pcall(BankButtonIDToInvSlotID, slot)
+    if okId and invSlot then ok = pcall(tip.SetInventoryItem, tip, "player", invSlot) end
+  elseif bag == reagBankID and type(slot) == "number" and slot >= 1 and type(ReagentBankButtonIDToInvSlotID) == "function" then
+    local okId, invSlot = pcall(ReagentBankButtonIDToInvSlotID, slot)
+    if okId and invSlot then ok = pcall(tip.SetInventoryItem, tip, "player", invSlot) end
+  end
+  if not ok then
+    ok = pcall(tip.SetBagItem, tip, bag, slot)
+  end
   if ok then
     local lines = tip:NumLines() or 0
     for i = 2, math.min(lines, 7) do
@@ -1499,6 +1515,7 @@ local function computeBagItemBindState(bag, slot, isBoundFlag, bindType)
     end
   end
 
+  if bindType == 7 or bindType == 8 then return "warbound" end
   if isBoundFlag == true then return "soulbound" end
   if bindType == 2 or bindType == 3 then return "boe" end
   if bindType == 1 or bindType == 4 then return "soulbound" end
@@ -1510,10 +1527,10 @@ function Compat.GetBagItemBindState(bag, slot, isBoundFlag, bindType, itemLink)
     return nil
   end
   if bag == nil or slot == nil then
+    if bindType == 7 or bindType == 8 then return "warbound" end
     if isBoundFlag == true then return "soulbound" end
     if bindType == 2 or bindType == 3 then return "boe" end
     if bindType == 1 or bindType == 4 then return "soulbound" end
-    if bindType == 7 or bindType == 8 then return "warbound" end
     return nil
   end
   if bindCacheDirty then
@@ -2479,6 +2496,25 @@ function Compat.CollectRealmItems(opts)
     local out = {}
     local byItem = {}
 
+    local function realmItemKey(id, name, link, lowName)
+      if ns.Requests and ns.Requests.CanonicalItemKey then
+        local ck = ns.Requests:CanonicalItemKey(id, name, link)
+        if ck and ck ~= "" then return ck end
+      end
+      if type(link) == "string" then
+        local species = link:match("|Hbattlepet:(%d+)")
+        if species then return "pet:" .. species end
+      end
+      local numID = tonumber(id)
+      if numID == 82800 then
+        return (lowName ~= "" and ("petn:" .. lowName)) or "82800"
+      end
+      if numID and numID > 0 then
+        return (lowName ~= "" and (tostring(numID) .. ":" .. lowName)) or tostring(numID)
+      end
+      return lowName
+    end
+
     local function appendFrom(src, fn)
       if type(fn) ~= "function" then return end
       local ok, items = pcall(fn, charFilter)
@@ -2492,8 +2528,8 @@ function Compat.CollectRealmItems(opts)
           local itemSrc = it.source or src
           local cnt = tonumber(it.count) or 1
           local qual = tonumber(it.quality) or 1
+          local k = realmItemKey(it.id, name, it.link, lowName)
           if unify then
-            local k = it.id or lowName
             local agg = byItem[k]
             if not agg then
               agg = {
@@ -2546,7 +2582,6 @@ function Compat.CollectRealmItems(opts)
               sBucket = {}
               oBucket[itemSrc] = sBucket
             end
-            local k = it.id or lowName
             local agg = sBucket[k]
             if not agg then
               agg = {
@@ -2666,5 +2701,8 @@ function Compat.AddSourceTooltipLines(tooltip, entry)
     local src = entry.source or "bag"
     local left = string.format("|cff%s%s|r · %s", hex, tostring(entry.owner), srcTag(src))
     tooltip:AddDoubleLine(left, "x" .. tostring(entry.count or 1), 1, 1, 1, 1, 0.88, 0.35)
+  end
+  if ns.Requests and ns.Requests.AddTooltipLines then
+    ns.Requests:AddTooltipLines(tooltip, entry.id, entry.name, false, entry.link)
   end
 end

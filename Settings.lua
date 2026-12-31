@@ -36,6 +36,7 @@ local COLOR = {
 Settings.COLOR = COLOR
 
 local SORT_MODES = { "category", "quality", "native" }
+local ANIM_MODES = { "off", "subtle", "full" }
 
 local function setShadow(fs)
   if type(fs) == "table" and type(fs.SetShadowOffset) == "function" then
@@ -530,6 +531,20 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       get  = function() return (ns.db and ns.db.panelAlpha) or 94 end,
       set  = function(v) ns.Set("panelAlpha", v) end,
       fmt  = function(v) return tostring(v) .. "%" end },
+    { kind = "step", key = "setUiAnimations", pillW = 86,
+      step = function(d)
+        local cur = (ns.db and ns.db.uiAnimations) or "subtle"
+        local idx = 2
+        for i, m in ipairs(ANIM_MODES) do if m == cur then idx = i break end end
+        idx = ((idx - 1 + d) % #ANIM_MODES) + 1
+        ns.Set("uiAnimations", ANIM_MODES[idx])
+      end,
+      fmt = function()
+        local cur = (ns.db and ns.db.uiAnimations) or "subtle"
+        if cur == "off" then return ns.L("animOff")
+        elseif cur == "full" then return ns.L("animFull") end
+        return ns.L("animSubtle")
+      end },
     { kind = "step", key = "setBankCols",
       step = function(d) ns.Set("bankCols", math.max(10, math.min(18, (ns.db.bankCols or 14) + d))) end,
       canStep = function(d) local v = (ns.db and ns.db.bankCols) or 14; return d < 0 and v > 10 or v < 18 end,
@@ -550,15 +565,15 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
   for _, d in ipairs(rightDefs) do
     local r
     if d.kind == "slider" then
-      r = makeSliderRow(rightPane, 23, d.key, d.min, d.max, d.step, d.get, d.set, d.fmt)
+      r = makeSliderRow(rightPane, 22, d.key, d.min, d.max, d.step, d.get, d.set, d.fmt)
     elseif d.kind == "step" then
-      r = makeStepperRow(rightPane, 23, d.key, d.step, d.fmt, d.canStep, d.pillW)
+      r = makeStepperRow(rightPane, 22, d.key, d.step, d.fmt, d.canStep, d.pillW)
     else
-      r = makeToggleRow(rightPane, 23, false, d.key, d.get, d.set)
+      r = makeToggleRow(rightPane, 22, false, d.key, d.get, d.set)
     end
     r:SetPoint("TOPLEFT", 0, ry)
     r:SetPoint("TOPRIGHT", 0, ry)
-    ry = ry - 26
+    ry = ry - 25
     view.rows[#view.rows + 1] = r
   end
 

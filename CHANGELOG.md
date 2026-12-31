@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.20
+
+- **Cross-Alt Item Requests & One-Click Withdraw Requested**:
+  - Request items for your current character directly from **Alts** and **Global Search** (with exact stack quantities) and manage requests in the shared **Requests** popup synced live with PadBag and PadMail.
+  - Added a **Withdraw Requested** button in the Vault toolbar to automatically pull items requested by your other alts out of your bank (including partial splits, random-suffix gear, caged battle pets, and name-only requests), with safe two-sided move verification so stacks are never double-withdrawn.
+  - Added requested item badges and tooltips across Vault, Transfer → Deposit bags, Alts, and Global Search, plus a login reminder in chat when holding requested items.
+- **Lightweight UI Animations (`Off / Subtle / Full`)**:
+  - Added a new **UI Animations** setting in Settings (defaults to **Subtle**, zero idle CPU): smooth pane reveals, soft slot hover fades, gliding gamepad selection cursor, smooth batch progress bar with completion sweep, gentle request badge pulse, animated item menu/request popups, and smooth vault scrolling.
+- **Bank Bind Detection, Layout & Gamepad Fixes**:
+  - Fixed Classic/Forever/MoP main bank and reagent bank bind-state scanning (using inventory slot IDs with Warbound/BoA priority) and preserved `isBound` in offline `/pbank` vault views so soulbound items never show request badges.
+  - Improved narrow-window (`620 px`) toolbar and Alts list layout, live scale/theme/language sync, gamepad `[B]` handling in the quantity input, and expanded UTF-8 search folding.
+
 ## 0.1.19
 
 - **Public Item Overlay API (`PadBankAPI`)**:

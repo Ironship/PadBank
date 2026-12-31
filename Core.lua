@@ -4,7 +4,7 @@ local ADDON, ns = ...
 ns.ADDON = ADDON
 ns.VERSION = (type(C_AddOns) == "table" and type(C_AddOns.GetAddOnMetadata) == "function" and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
   or (type(GetAddOnMetadata) == "function" and GetAddOnMetadata(ADDON, "Version"))
-  or "0.1.19"
+  or "0.1.20"
 
 local DEFAULTS = {
   enabled = true,
@@ -30,6 +30,7 @@ local DEFAULTS = {
   panelScale = 100,            -- 75..135 (%)
   fontScale = 100,             -- 75..150 (%) text-only size, independent of panelScale
   theme = "classic",           -- "classic" | "modern" | "transparent" | "midnight"
+  uiAnimations = "subtle",     -- "off" | "subtle" | "full"
   bankCols = 14,               -- 10..18 columns in dynamic vault grid
   slotSize = 36,               -- 30..46 px slot size
   panelAlpha = 95,             -- 15..100 (%)
@@ -39,6 +40,7 @@ local DEFAULTS = {
   panelPos = nil,
   banks = {},                  -- [realmKey][charName] = { class, money, used, total, free, lastSeen, items = {...}, tabs = {...} }
   warband = nil,               -- { money, used, total, free, lastSeen, items = {...}, tabs = {...} }
+  itemRequests = { rev = 0, updatedAt = 0, realms = {} },
 }
 
 ns.DEFAULTS = DEFAULTS
@@ -52,6 +54,7 @@ local function copyTable(src)
 end
 
 local function ensureDB()
+  if ns.db and ns.db == PadBankDB then return end
   if type(PadBankDB) ~= "table" then PadBankDB = {} end
   for k, v in pairs(DEFAULTS) do
     if PadBankDB[k] == nil then
@@ -60,6 +63,14 @@ local function ensureDB()
   end
   if type(PadBankDB.banks) ~= "table" then PadBankDB.banks = {} end
   ns.db = PadBankDB
+  if ns.Requests and ns.Requests.Register then
+    ns.Requests:Register(PadBankDB, function()
+      if ns.Panel then
+        if ns.Panel.reqUI and ns.Panel.reqUI.OnExternalChange then ns.Panel.reqUI:OnExternalChange() end
+        if ns.Panel.frame and ns.Panel.frame:IsShown() then ns.Panel:RequestRefresh() end
+      end
+    end)
+  end
 end
 
 function ns.Print(msg)
@@ -122,14 +133,17 @@ function ns.SaveLiveBankSnapshot()
         local info = ns.Compat.GetBagItemInfo(c.bagID, slot)
         if info and info.itemID then
           used = used + 1
-          local itemName, _, q, ilvl, _, itemType, itemSubType, _, _, _, sellPrice, classID, subClassID =
+          local itemName, _, q, ilvl, _, itemType, itemSubType, _, _, _, sellPrice, classID, subClassID, bindType =
             ns.Compat.GetItemInfo(info.link or info.itemID)
+          local bindState = ns.Compat.GetBagItemBindState and ns.Compat.GetBagItemBindState(c.bagID, slot, info.isBound, bindType, info.link) or nil
+          local isSoulbound = (bindState == "soulbound") or (bindState == nil and info.isBound == true and bindType ~= 7 and bindType ~= 8 and bindType ~= 9)
           items[#items + 1] = {
             id = info.itemID,
             link = info.link,
             icon = info.icon,
             count = info.count,
             quality = info.quality or q or 1,
+            isBound = isSoulbound,
             name = type(itemName) == "string" and itemName or (info.link and info.link:match("%[(.-)%]")) or ("Item #" .. info.itemID),
             itemType = itemType or "",
             itemSubType = itemSubType or "",
@@ -238,6 +252,11 @@ end
 
 function ns.Set(key, value)
   if not ns.db then return end
+  if key == "uiAnimations" then
+    if value ~= "off" and value ~= "subtle" and value ~= "full" then
+      value = "subtle"
+    end
+  end
   ns.db[key] = value
   if key == "language" then
     ns.UpdateLanguage()
@@ -249,6 +268,11 @@ function ns.Set(key, value)
     if ns.Fonts and ns.Fonts.Update then ns.Fonts:Update() end
   elseif key == "theme" or key == "panelAlpha" then
     if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
+  elseif key == "uiAnimations" then
+    if ns.Anim then
+      ns.Anim:StopAll()
+      ns.Anim:SyncLoops()
+    end
   elseif key == "autoOpenBags" then
     if not ns._syncingCompanionAutoOpen and type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.SetAutoOpen) == "function" then
       ns._syncingCompanionAutoOpen = true
@@ -273,16 +297,22 @@ function ns.ResetDefaults()
   if not ns.db then return end
   local keepBanks = ns.db.banks
   local keepWarband = ns.db.warband
+  local keepRequests = ns.db.itemRequests
   for k, v in pairs(DEFAULTS) do
-    if k ~= "banks" and k ~= "warband" then
+    if k ~= "banks" and k ~= "warband" and k ~= "itemRequests" then
       ns.db[k] = type(v) == "table" and copyTable(v) or v
     end
   end
   ns.db.banks = keepBanks
   ns.db.warband = keepWarband
+  ns.db.itemRequests = keepRequests
   ns.UpdateLanguage()
   if ns.Fonts and ns.Fonts.Update then ns.Fonts:Update() end
   if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
+  if ns.Anim then
+    ns.Anim:StopAll()
+    ns.Anim:SyncLoops()
+  end
   if ns.Settings and ns.Settings.Relocalize then ns.Settings:Relocalize() end
   if ns.Panel and ns.Panel.Relocalize then ns.Panel:Relocalize() end
   if ns.Panel and ns.Panel.ApplySettings then ns.Panel:ApplySettings() end
@@ -370,6 +400,9 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
       ns.UpdateLanguage()
       if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
     end
+    if event == "PLAYER_ENTERING_WORLD" and ns.Requests and ns.Requests.ScheduleLoginNotice then
+      ns.Requests:ScheduleLoginNotice()
+    end
     return
   end
 
@@ -388,6 +421,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
       if ns.Engine and ns.Engine.InvalidateSortCache then ns.Engine:InvalidateSortCache() end
       ns.SaveLiveBankSnapshot()
     end
+    if ns.Requests and ns.Requests.InvalidateCache then ns.Requests:InvalidateCache() end
     if alreadyShown then
       return
     end
@@ -442,9 +476,10 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
       or event == "BANK_TABS_CHANGED" or event == "BANK_TAB_SETTINGS_UPDATED" or event == "BAG_UPDATE_DELAYED" then
     local panelShown = ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown()
     if ns.Compat and ns.Compat.InvalidateBindCache then ns.Compat.InvalidateBindCache() end
+    if ns.Requests and ns.Requests.InvalidateCache then ns.Requests:InvalidateCache() end
     if not ns.bankOpen and not panelShown then return end
     if ns.bankOpen then queueSnapshot() end
-    if ns.Engine and ns.Engine.OnBankUpdate then ns.Engine:OnBankUpdate() end
+    if ns.Engine and ns.Engine.OnBankUpdate then ns.Engine:OnBankUpdate(event) end
     if panelShown then
       ns.Panel:RequestRefresh()
     end
@@ -471,7 +506,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
   if event == "ITEM_LOCK_CHANGED" then
     local panelShown = ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown()
     if not ns.bankOpen and not panelShown then return end
-    if ns.Engine and ns.Engine.OnBankUpdate then ns.Engine:OnBankUpdate() end
+    if ns.Engine and ns.Engine.OnBankUpdate then ns.Engine:OnBankUpdate(event) end
     if panelShown and ns.Panel.activeTab == "vault" then
       ns.Panel:RequestRefresh()
     end
@@ -520,7 +555,8 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
           pcall(focus.ClearFocus, focus)
         end
       end
-      if ns.Panel.CloseItemMenu then pcall(ns.Panel.CloseItemMenu, ns.Panel) end
+      if ns.Panel.CloseItemMenu then pcall(ns.Panel.CloseItemMenu, ns.Panel, true) end
+      if ns.Panel.reqUI and ns.Panel.reqUI.Close then pcall(ns.Panel.reqUI.Close, ns.Panel.reqUI, true) end
     end
     if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
       if ns.Panel.UpdateChrome then pcall(ns.Panel.UpdateChrome, ns.Panel) end
@@ -569,6 +605,7 @@ function ns.GetCachedBankItems(charName)
             link = it.link,
             quality = tonumber(it.quality) or 1,
             count = tonumber(it.count) or 1,
+            isBound = it.isBound == true,
           }
         end
       end
